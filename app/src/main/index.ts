@@ -1,9 +1,9 @@
 import "./paths"; // first: points every data folder at dev-data in dev
-import { app, BrowserWindow, ipcMain, screen, shell, type Rectangle } from "electron";
+import { app, BrowserWindow, ipcMain, screen, session, shell, type Rectangle } from "electron";
 import { join } from "path";
 import { electronApp, is } from "@electron-toolkit/utils";
 import { buildMenu, registerLibraryScheme, setupPlanner } from "./planner";
-import { saveWindowState, setupSettings, windowState } from "./settings";
+import { httpCacheCleared, markHttpCacheCleared, saveWindowState, setupSettings, windowState } from "./settings";
 import { cleanupDuplicateInstalls, registerUpdaterHandlers } from "./updater";
 
 registerLibraryScheme();
@@ -112,6 +112,14 @@ app.whenReady().then(() => {
 	// Remove stray "DJ Utilities 2.app" copies left by Finder or a failed update.
 	if (!is.dev) {
 		void cleanupDuplicateInstalls().catch((err) => console.warn("[updater] startup cleanup failed:", err));
+		// Once: drop the update DMGs older builds left in Chromium's HTTP cache. Only the
+		// HTTP cache; cookies and storage are untouched.
+		if (!httpCacheCleared()) {
+			void session.defaultSession
+				.clearCache()
+				.then(markHttpCacheCleared)
+				.catch((err) => console.warn("[updater] cache clean-up failed:", err));
+		}
 	}
 	createWindow();
 	app.on("activate", () => {

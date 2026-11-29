@@ -69,23 +69,45 @@ function parseWav(bytes: Uint8Array): AudioBuffer {
 		} else if (id === "data") {
 			const start = pos + 8;
 			if (len === 0 || start + len > bytes.byteLength) len = bytes.byteLength - start;
-			if (format !== 3 || bits !== 32) throw new Error("Unexpected cache format");
-			const frames = Math.floor(len / (4 * channels));
+			// Float32 (older cache files and ramps) or 16/24-bit integer PCM (whole tracks).
+			const float = format === 3 && bits === 32;
+			if (!float && !(format === 1 && (bits === 16 || bits === 24))) throw new Error("Unexpected cache format");
+			const bps = bits / 8;
+			const frames = Math.floor(len / (bps * channels));
 			const buf = new AudioBuffer({ numberOfChannels: 2, length: Math.max(1, frames), sampleRate: SAMPLE_RATE });
 			const l = buf.getChannelData(0);
 			const r = buf.getChannelData(1);
 			const c1 = channels > 1 ? 1 : 0;
 			const abs = bytes.byteOffset + start;
-			if (abs % 4 === 0) {
+			if (float && abs % 4 === 0) {
 				const f = new Float32Array(bytes.buffer, abs, frames * channels);
 				for (let i = 0, j = 0; i < frames; i++, j += channels) {
 					l[i] = f[j];
 					r[i] = f[j + c1];
 				}
-			} else {
+			} else if (float) {
 				for (let i = 0; i < frames; i++) {
 					l[i] = dv.getFloat32(start + i * channels * 4, true);
 					r[i] = dv.getFloat32(start + (i * channels + c1) * 4, true);
+				}
+			} else if (bits === 16 && abs % 2 === 0) {
+				const s = new Int16Array(bytes.buffer, abs, frames * channels);
+				for (let i = 0, j = 0; i < frames; i++, j += channels) {
+					l[i] = s[j] / 32768;
+					r[i] = s[j + c1] / 32768;
+				}
+			} else if (bits === 16) {
+				for (let i = 0; i < frames; i++) {
+					l[i] = dv.getInt16(start + i * channels * 2, true) / 32768;
+					r[i] = dv.getInt16(start + (i * channels + c1) * 2, true) / 32768;
+				}
+			} else {
+				const step = channels * 3;
+				const o1 = c1 * 3;
+				for (let i = 0, j = start; i < frames; i++, j += step) {
+					l[i] = (((bytes[j] | (bytes[j + 1] << 8) | (bytes[j + 2] << 16)) << 8) >> 8) / 8388608;
+					const k = j + o1;
+					r[i] = (((bytes[k] | (bytes[k + 1] << 8) | (bytes[k + 2] << 16)) << 8) >> 8) / 8388608;
 				}
 			}
 			return buf;

@@ -11,7 +11,7 @@ import { PEAKS_EXT, rampKey, SAMPLE_RATE, stretchKey, type RampRequest, type Edi
 import { normalizeDoc, renderingsFor, tempoMapOf } from "../shared/renderings";
 import { afconvertToWav } from "./audio/dsp";
 import { readGridTag, type SpliceResult } from "./audio/splice";
-import { parseWavHeader } from "./audio/wav";
+import { parseWavHeader, plainPcmFrames } from "./audio/wav";
 import type { Task } from "./audio/worker";
 import { dataRoot } from "./paths";
 import { exportDir } from "./settings";
@@ -914,6 +914,48 @@ function once(key: string, job: () => Promise<StretchResult>): Promise<StretchRe
 	return p;
 }
 
+// Renderings played straight from their source: a track at its own tempo whose file already
+// holds exactly what the cache copy would (see plainPcmFrames). Nothing is written for them
+// but the waveform; their cache path names no file, and reading it reads the source, as long
+// as the source is still the one that was checked. Only ever read from, never removed.
+const direct = new Map<string, { sourcePath: string; hash: string }>();
+
+async function asIs(req: StretchRequest, cachePath: string, peaksPath: string): Promise<StretchResult | null> {
+	if (Math.abs(req.bpm - req.projectBpm) >= 1e-9) return null;
+	const frames = plainPcmFrames(req.sourcePath, SAMPLE_RATE);
+	if (frames === null) return null;
+	try {
+		if (fs.existsSync(peaksPath)) {
+			const now = new Date();
+			fs.utimesSync(peaksPath, now, now); // mark as recently used for cache clean-up
+		} else await runWorker({ type: "peaks", job: { wavPath: req.sourcePath, peaksPath } }, () => {});
+		// The source may have changed meanwhile: then it is made the usual way.
+		const hash = sourceHash(req.sourcePath);
+		if (path.join(cacheDir, stretchFile(hash, req)) !== cachePath || plainPcmFrames(req.sourcePath, SAMPLE_RATE) !== frames) return null;
+		direct.set(cachePath, { sourcePath: req.sourcePath, hash });
+		return { cachePath, frames };
+	} catch {
+		return null;
+	}
+}
+
+// The file a rendering's audio is read from: its cache file, or the source it plays from.
+function audioOf(cachePath: string): string {
+	const d = direct.get(cachePath);
+	if (!d || fs.existsSync(cachePath)) return cachePath;
+	let hash = "";
+	try {
+		hash = sourceHash(d.sourcePath);
+	} catch {
+		// missing: below
+	}
+	if (hash !== d.hash) {
+		direct.delete(cachePath);
+		throw new Error("The source file is missing or has changed");
+	}
+	return d.sourcePath;
+}
+
 function ensureStretch(req: StretchRequest): Promise<StretchResult> {
 	const key = stretchKey(req);
 	return once(key, async () => {
@@ -935,6 +977,8 @@ function ensureStretch(req: StretchRequest): Promise<StretchResult> {
 				// damaged cache file: rebuild it
 			}
 		}
+		const plain = await asIs(req, cachePath, peaksPath);
+		if (plain) return plain;
 		try {
 			const { frames } = await queued<{ frames: number }>(key, req.sourcePath, (decodedPath) => ({ type: "prepare", job: { decodedPath, outPath: cachePath, peaksPath, fromBpm: req.bpm, toBpm: req.projectBpm } }));
 			return { cachePath, frames };
@@ -1125,6 +1169,9 @@ function syncHash(sourcePath: string): string | undefined {
 	}
 }
 
+// Waveform files of the versions before PEAKS_EXT (".peaks3"), next to a cached .wav.
+const OLD_PEAKS = /\.wav\.peaks[12]?$/;
+
 function pruneCache(atLaunch = false): void {
 	const removed: string[] = [];
 	try {
@@ -1174,9 +1221,14 @@ function pruneCache(atLaunch = false): void {
 		for (const name of names) {
 			const full = path.join(cacheDir, name);
 			if (name.endsWith(PEAKS_EXT)) {
-				// A waveform whose audio is gone.
+				// A waveform whose audio is gone. One that is still kept has its audio in the
+				// source (see asIs): it stays.
 				const st = fs.statSync(full, { throwIfNoEntry: false });
-				if (st && !fs.existsSync(full.slice(0, -PEAKS_EXT.length)) && (atLaunch || now - st.mtimeMs > UNUSED_MS)) fs.rmSync(full, { force: true });
+				const audio = full.slice(0, -PEAKS_EXT.length);
+				if (st && !keep.has(path.basename(audio)) && !fs.existsSync(audio) && (atLaunch || now - st.mtimeMs > UNUSED_MS)) fs.rmSync(full, { force: true });
+			} else if (OLD_PEAKS.test(name)) {
+				// A waveform in an older format: never read again.
+				fs.rmSync(full, { force: true });
 			} else if (atLaunch) {
 				// Left half-made by a run that was cut short.
 				if (name.startsWith("export-") || name.endsWith(".work")) fs.rmSync(full, { recursive: true, force: true });
@@ -1198,6 +1250,7 @@ function pruneCache(atLaunch = false): void {
 		// Whatever still counts on a file that went has to hear of it, come what may.
 		if (removed.length) {
 			for (const [key, file] of keyPaths) if (removed.includes(file)) keyPaths.delete(key);
+			for (const file of removed) direct.delete(file);
 			send("planner:cache-removed", removed);
 		}
 	}
@@ -1322,6 +1375,7 @@ async function pruneDropped(): Promise<void> {
 		dropping = false;
 		if (removed.length) {
 			for (const [key, file] of keyPaths) if (removed.includes(file)) keyPaths.delete(key);
+			for (const file of removed) direct.delete(file);
 			send("planner:cache-removed", removed);
 		}
 	}
@@ -1350,6 +1404,21 @@ export function setupPlanner(): void {
 	}
 	// Decoded intermediates are only needed while stretching; clear leftovers from earlier runs.
 	for (const f of fs.readdirSync(decodedDir)) fs.rmSync(path.join(decodedDir, f), { force: true });
+	// And on quit, so the ones still lingering (see DECODED_LINGER_MS) do not wait for the next
+	// launch. Only what no job holds and no decode is writing goes; the rest goes at launch.
+	app.on("will-quit", () => {
+		try {
+			for (const t of decodedExpiry.values()) clearTimeout(t);
+			decodedExpiry.clear();
+			for (const f of fs.readdirSync(decodedDir)) {
+				const full = path.join(decodedDir, f);
+				if (f.includes(".part.") || decodedUsers.has(full) || decoding.has(full)) continue;
+				fs.rmSync(full, { force: true });
+			}
+		} catch {
+			// quitting goes on
+		}
+	});
 	pruneCache(true);
 	setInterval(() => pruneCache(), 30 * 60e3).unref();
 	rekordboxRoot = findRekordboxRoot();
@@ -1391,7 +1460,10 @@ export function setupPlanner(): void {
 	ipcMain.handle("planner:keep", (_e, keys: string[]) => keepOnly(keys));
 	ipcMain.handle("planner:read-audio", async (_e, file: string) => {
 		if (!inCache(file)) throw new Error("Not a cache file");
-		return fs.promises.readFile(file);
+		const bytes = await fs.promises.readFile(audioOf(file));
+		// A source that changed while it was read is not handed over as this rendering.
+		audioOf(file);
+		return bytes;
 	});
 	ipcMain.handle("planner:read-peaks", async (_e, file: string) => {
 		if (!inCache(file)) throw new Error("Not a cache file");
@@ -1413,8 +1485,10 @@ export function setupPlanner(): void {
 		exporting = true;
 		try {
 			for (const c of req.clips) if (!inCache(c.cachePath)) throw new Error("Not a cache file");
+			// Clips that play straight from their source are read from it.
+			const clips = req.clips.map((c) => ({ ...c, cachePath: audioOf(c.cachePath) }));
 			const r = await runWorker<{ seconds: number; gainDb: number }>(
-				{ type: "export", job: { ...req, tmpDir: cacheDir } },
+				{ type: "export", job: { ...req, clips, tmpDir: cacheDir } },
 				(pr) => send("planner:export-progress", pr),
 				(w) => {
 					exportWorker = w;

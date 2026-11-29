@@ -362,6 +362,41 @@ export async function stretchFile(inPath: string, outPath: string, fromBpm: numb
 	await run(RUBBERBAND, ["--tempo", `${fromBpm}:${toBpm}`, "--ignore-clipping", inPath, outPath], percentFeed(onProgress));
 }
 
+// Writes a float WAV as integer PCM, for the cache of whole tracks, where float wastes room:
+// 16-bit when every sample already lies on the 16-bit grid (a 16-bit source decoded as it
+// is), so nothing changes; otherwise 24-bit, rounded, which is far below anything audible.
+// Audio that goes past full scale (or is not a number) is copied as it is, so nothing clips.
+export function compactWav(inPath: string, outPath: string): void {
+	const r = new WavReader(inPath);
+	try {
+		const chunk = SAMPLE_RATE * 2;
+		const buf = new Float32Array(chunk * 2);
+		let on16 = true;
+		for (let pos = 0; pos < r.frames; pos += chunk) {
+			const n = r.read(pos, chunk, buf);
+			for (let i = 0; i < n * 2; i++) {
+				const v = buf[i];
+				if (!(v >= -1 && v <= 1)) {
+					fs.copyFileSync(inPath, outPath, fs.constants.COPYFILE_FICLONE);
+					return;
+				}
+				if (on16) {
+					const s = v * 32768;
+					if (s !== Math.round(s) || s > 32767) on16 = false;
+				}
+			}
+		}
+		const w = new WavWriter(outPath, r.info.sampleRate, on16 ? "pcm16" : "pcm24");
+		try {
+			for (let pos = 0; pos < r.frames; pos += chunk) w.write(buf, r.read(pos, chunk, buf));
+		} finally {
+			w.close();
+		}
+	} finally {
+		r.close();
+	}
+}
+
 // Rubber Band's pitch shifting along a frequency map (which runs in its real-time mode)
 // delays the audio a little, in step with how far the pitch is being moved: shifting down
 // by the factor 1/s puts everything about 2150 * (s - 1) frames late, and shifting up puts

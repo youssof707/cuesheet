@@ -2,7 +2,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import fs from "node:fs";
 import { addTracks, backupDatabase, changeCues, changeTags, createPlaylist, fillPlaylist, matchTrack, readCues, readLibrary, scanLibrary, type CueChangeJob, type LibraryEntry, type NewTrack } from "../rekordbox";
-import { computePeaks, exportSet, killChildren, renderRamp, stretchFile, type ExportJob, type RampJob } from "./dsp";
+import { compactWav, computePeaks, exportSet, killChildren, renderRamp, stretchFile, type ExportJob, type RampJob } from "./dsp";
 import { exportEdit, type EditExportJob } from "./splice";
 import { WavReader } from "./wav";
 import type { TagChange } from "../../shared/planner";
@@ -27,8 +27,15 @@ async function main(): Promise<unknown> {
 	if (task.type === "prepare") {
 		const { decodedPath, outPath, peaksPath, fromBpm, toBpm } = task.job;
 		const tmp = `${outPath}.${process.pid}.${Date.now()}.part.wav`;
+		// Rubber Band writes float; the cache keeps integer PCM (see compactWav).
+		const float = `${tmp}.float.wav`;
 		try {
-			await stretchFile(decodedPath, tmp, fromBpm, toBpm, (p) => post({ progress: { pct: p * 0.95 } }));
+			if (Math.abs(fromBpm - toBpm) < 1e-9) compactWav(decodedPath, tmp);
+			else {
+				await stretchFile(decodedPath, float, fromBpm, toBpm, (p) => post({ progress: { pct: p * 0.95 } }));
+				compactWav(float, tmp);
+				await fs.promises.rm(float, { force: true });
+			}
 			const peaks = computePeaks(tmp);
 			const r = new WavReader(tmp);
 			const frames = r.frames;
@@ -38,6 +45,7 @@ async function main(): Promise<unknown> {
 			return { frames };
 		} finally {
 			await fs.promises.rm(tmp, { force: true });
+			await fs.promises.rm(float, { force: true });
 		}
 	}
 	if (task.type === "ramp") {
