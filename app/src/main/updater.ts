@@ -163,7 +163,8 @@ async function downloadDmg(url: string, dest: string): Promise<void> {
 	// Follow redirects — GitHub asset URLs 302 to S3. `net.request` follows by
 	// default but we still need to read `content-length` from the final hop.
 	await new Promise<void>((resolvePromise, rejectPromise) => {
-		const req = net.request({ url, method: "GET", redirect: "follow" });
+		// `no-store`: we stream the DMG to our own file, so keep it out of Chromium's HTTP cache.
+		const req = net.request({ url, method: "GET", redirect: "follow", cache: "no-store" });
 		req.on("response", (res) => {
 			if (res.statusCode < 200 || res.statusCode >= 300) {
 				rejectPromise(new Error(`Download failed: HTTP ${res.statusCode}`));

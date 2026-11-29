@@ -9,7 +9,7 @@ import { dataRoot } from "./paths";
 // Where the window was and how big, as it was last closed.
 export type WindowState = { x: number; y: number; width: number; height: number; maximized?: boolean; fullScreen?: boolean };
 
-type Stored = { version: 1; exportDir?: string; lastSetId?: string | null; window?: WindowState };
+type Stored = { version: 1; exportDir?: string; lastSetId?: string | null; window?: WindowState; httpCacheCleared?: boolean };
 
 const file = (): string => path.join(dataRoot(), "settings.json");
 
@@ -48,6 +48,17 @@ export function saveWindowState(w: WindowState): void {
 		write({ ...read(), window: w });
 	} catch (e) {
 		console.warn("[settings] could not store the window:", e);
+	}
+}
+
+// One-off: older builds let Chromium cache every update DMG it downloaded.
+export const httpCacheCleared = (): boolean => read().httpCacheCleared === true;
+
+export function markHttpCacheCleared(): void {
+	try {
+		write({ ...read(), httpCacheCleared: true });
+	} catch (e) {
+		console.warn("[settings] could not store the cache flag:", e);
 	}
 }
 
