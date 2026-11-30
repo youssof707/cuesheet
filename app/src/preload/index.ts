@@ -3,6 +3,8 @@ import type { ClipGroup, GroupCreateResult, Snippet } from "../shared/clipboard"
 import type { UpdateCheckResult, UpdatePhase, UpdateProgress } from "../shared/updater";
 import type { EditExportRequest, EditExportResult, Settings, ExportProgress, ExportRequest, ExportResult, PlannerDoc, CueChange, CueInfo, CueRow, ProbeResult, RampRequest, RekordboxGrid, RekordboxLibrary, PlaylistStatus, TagChange, TagChangeResult, SetFile, SetInfo, SetView, StretchProgress, StretchRequest, StretchResult } from "../shared/planner";
 
+export type WindowState = { focused: boolean; fullScreen: boolean };
+
 function on<T>(channel: string, cb: (payload: T) => void): () => void {
 	const fn = (_e: unknown, payload: T): void => cb(payload);
 	ipcRenderer.on(channel, fn);
@@ -18,6 +20,12 @@ function orCancelled(r: StretchResult | null): StretchResult {
 const api = {
 	getAppInfo: (): Promise<{ env: "dev" | "prod" }> => ipcRenderer.invoke("appInfo:get"),
 	toggleDevTools: (): Promise<void> => ipcRenderer.invoke("devtools:toggle"),
+	windowClose: (): Promise<void> => ipcRenderer.invoke("window:close"),
+	windowMinimize: (): Promise<void> => ipcRenderer.invoke("window:minimize"),
+	// zoom: Option was held, so maximise instead of going full screen
+	windowFullScreen: (zoom: boolean): Promise<void> => ipcRenderer.invoke("window:fullscreen", zoom),
+	windowState: (): Promise<WindowState> => ipcRenderer.invoke("window:state"),
+	onWindowState: (cb: (s: WindowState) => void): (() => void) => on("window:state", cb),
 
 	pathForFile: (file: File): string => webUtils.getPathForFile(file),
 	probe: (path: string): Promise<ProbeResult> => ipcRenderer.invoke("planner:probe", path),

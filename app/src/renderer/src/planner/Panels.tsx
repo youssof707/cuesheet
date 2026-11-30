@@ -10,6 +10,7 @@ import { mediaFor, retryMedia, tempoProgress, workingCount } from "./media";
 import { keepToast, store, useStore } from "./store";
 import { cancelEditReplace, confirmEditReplace, editAlignToGrid, editCanAlign, openAutoEdit, openTrackEdit } from "./trackEdit";
 import { tracksToEdit } from "@shared/cdj";
+import { TrafficLights } from "../TrafficLights";
 
 function fmtClock(sec: number): string {
 	const m = Math.floor(sec / 60);
@@ -182,13 +183,14 @@ export function TopBar() {
 	useEffect(() => {
 		document.title = name;
 		return () => {
-			document.title = "DJ Utilities";
+			document.title = "Cuesheet";
 		};
 	}, [name]);
 	const beats = contentBeats({ ...doc, tempos: [] });
 	const length = beats > 0 ? new TempoMap(tempoPoints(doc), doc.bpm).secondsAtBeat(beats) : 0;
 	return (
 		<header className="topbar" data-testid="topbar">
+			<TrafficLights />
 			<button className="ghost back" data-testid="all-sets" aria-label="All sets" onClick={() => void goHome()}>
 				‹
 			</button>

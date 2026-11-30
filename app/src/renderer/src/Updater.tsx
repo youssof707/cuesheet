@@ -108,7 +108,7 @@ export function Updater() {
 				{status.kind === "up-to-date" && info && (
 					<>
 						<h3>You're up to date</h3>
-						<p>DJ Utilities v{info.currentVersion} is the latest version.</p>
+						<p>Cuesheet v{info.currentVersion} is the latest version.</p>
 						<div className="buttons">
 							<button className="primary" onClick={close}>
 								OK
@@ -162,7 +162,7 @@ export function Updater() {
 				{status.kind === "installing" && info && (
 					<>
 						<h3>Installing v{info.latestVersion}</h3>
-						<p>DJ Utilities is about to restart to finish the update.</p>
+						<p>Cuesheet is about to restart to finish the update.</p>
 						<div className="progress">
 							<div style={{ width: "100%" }} />
 						</div>

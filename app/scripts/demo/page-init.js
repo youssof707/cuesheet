@@ -138,5 +138,5 @@ setInterval(() => {
 // released build uses instead.
 setInterval(() => {
 	const el = document.querySelector('[data-testid="export-dir"]');
-	if (el && el.textContent.includes("/dev-data/")) el.textContent = el.textContent.replace(/^(\/Users\/[^/]+)\/.*$/, "$1/Music/DJ Utilities Edits");
+	if (el && el.textContent.includes("/dev-data/")) el.textContent = el.textContent.replace(/^(\/Users\/[^/]+)\/.*$/, "$1/Music/Cuesheet Edits");
 }, 30);

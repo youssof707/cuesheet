@@ -243,7 +243,7 @@ async function main() {
 		ctx.textBaseline = "alphabetic";
 		ctx.font = `700 104px ${FONT}`;
 		ctx.letterSpacing = "-2px";
-		ctx.fillText("DJ Utilities", W / 2, H / 2 + 92 + lift);
+		ctx.fillText("Cuesheet", W / 2, H / 2 + 92 + lift);
 		ctx.letterSpacing = "0px";
 		if (sub) {
 			ctx.font = `400 40px ${FONT}`;

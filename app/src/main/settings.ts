@@ -34,7 +34,10 @@ function write(s: Stored): void {
 export function exportDir(): string {
 	const chosen = read().exportDir;
 	if (typeof chosen === "string" && path.isAbsolute(chosen)) return chosen;
-	return app.isPackaged ? path.join(app.getPath("music"), "DJ Utilities Edits") : path.join(dataRoot(), "exports");
+	if (!app.isPackaged) return path.join(dataRoot(), "exports");
+	// The folder from when the app was called DJ Utilities keeps being used if it is there.
+	const old = path.join(app.getPath("music"), "DJ Utilities Edits");
+	return fs.existsSync(old) ? old : path.join(app.getPath("music"), "Cuesheet Edits");
 }
 
 export function windowState(): WindowState | null {

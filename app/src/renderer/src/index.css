@@ -154,9 +154,100 @@ input.bad {
 	display: flex;
 	align-items: center;
 	gap: 16px;
-	padding: 0 18px 0 14px;
+	padding: 0 18px 0 20px;
 	background: var(--panel);
 	border-bottom: 1px solid var(--line);
+}
+/* The window is moved by its top bar (or, on Home and Settings, a strip over the top padding).
+   Anything clickable in there, and anything drawn over it, opts out. */
+.topbar,
+.window-drag {
+	-webkit-app-region: drag;
+}
+.topbar button,
+.topbar input,
+.topbar select,
+.topbar a,
+.topbar [role="button"],
+.topbar [role="slider"],
+.topbar label,
+.window-drag .traffic-lights,
+.modal-backdrop,
+.menu,
+.toast {
+	-webkit-app-region: no-drag;
+}
+.window-drag {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 52px;
+	padding-left: 20px;
+	/* the list scrolls under it: painted, so nothing shows through where a click would drag */
+	background: var(--bg);
+	display: flex;
+	align-items: center;
+	z-index: 5;
+}
+.traffic-lights {
+	display: flex;
+	gap: 8px;
+	flex: none;
+	-webkit-app-region: no-drag;
+}
+.traffic-lights .light {
+	width: 12px;
+	height: 12px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+}
+.traffic-lights .close {
+	background: #ff5f57;
+}
+.traffic-lights .minimize {
+	background: #febc2e;
+}
+.traffic-lights .fullscreen {
+	background: #28c840;
+}
+.traffic-lights.blurred .light {
+	background: #3b3e46;
+	box-shadow: none;
+}
+.traffic-lights svg {
+	width: 12px;
+	height: 12px;
+	fill: none;
+	stroke: rgba(0, 0, 0, 0.55);
+	stroke-width: 1.2;
+	stroke-linecap: round;
+	visibility: hidden;
+}
+.traffic-lights svg .fill {
+	fill: rgba(0, 0, 0, 0.55);
+	stroke: none;
+}
+/* the glyphs show only while the pointer is on the group, in colour as macOS does */
+.traffic-lights:hover svg {
+	visibility: visible;
+}
+.traffic-lights:hover .light.close {
+	background: #ff5f57;
+}
+.traffic-lights:hover .light.minimize {
+	background: #febc2e;
+}
+.traffic-lights:hover .light.fullscreen {
+	background: #28c840;
+}
+.traffic-lights .light:active {
+	filter: brightness(0.85);
 }
 /* An on/off switch in the iOS manner. */
 .switch {

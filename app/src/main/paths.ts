@@ -13,8 +13,33 @@ import { sweepTestRuns } from "../shared/devData";
 
 const DEV_DATA = path.resolve(app.getAppPath(), "..", "dev-data");
 
+// The app was called DJ Utilities before it was Cuesheet. Its data folder is named after the
+// app, so the old one is moved over once, before anything reads a path. Entry by entry, since
+// Electron may already have made the new folder; what is already there is kept.
+const OLD_NAME = "DJ Utilities";
+
+function bringInOldData(): void {
+	const now = app.getPath("userData");
+	const old = path.join(path.dirname(now), OLD_NAME);
+	if (!fs.existsSync(old)) return;
+	try {
+		fs.mkdirSync(now, { recursive: true });
+		for (const name of fs.readdirSync(old)) {
+			const to = path.join(now, name);
+			if (!fs.existsSync(to)) fs.renameSync(path.join(old, name), to);
+		}
+		// Only once it is empty; anything left had a newer copy and stays for the user.
+		if (fs.readdirSync(old).length === 0) fs.rmdirSync(old);
+	} catch (e) {
+		console.warn("[paths] could not move the old data folder:", e);
+	}
+}
+
 function setup(): string {
-	if (app.isPackaged) return app.getPath("userData");
+	if (app.isPackaged) {
+		bringInOldData();
+		return app.getPath("userData");
+	}
 	const forced = process.env["DJ_PLANNER_DATA"];
 	const root = forced || DEV_DATA;
 	// A dev launch also clears what killed test runs left behind.

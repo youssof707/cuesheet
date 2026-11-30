@@ -1,5 +1,5 @@
 {
-  "name": "dj-utilities",
+  "name": "cuesheet",
   "private": true,
   "scripts": {
     "start": "npm --prefix app run dev"

@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { HOT_CUES, SAMPLE_RATE, type CueRow, type RekordboxGrid, type RekordboxLibrary, type RekordboxPlaylist, APP_TAG_GROUP, type RekordboxTag, type RekordboxTrack, type TagChange, type TagChangeResult } from "../shared/planner";
+import { HOT_CUES, SAMPLE_RATE, type CueRow, type RekordboxGrid, type RekordboxLibrary, type RekordboxPlaylist, APP_TAG_GROUP, LEGACY_TAG_GROUP, type RekordboxTag, type RekordboxTrack, type TagChange, type TagChangeResult } from "../shared/planner";
 import { WavReader } from "./audio/wav";
 
 export type AnlzBeat = { no: number; tempo: number; ms: number }; // bar position 1-4, BPM x 100, time
@@ -642,7 +642,10 @@ function sqlValue(v: unknown): string {
 // A copy of the database as it was before this app first wrote to it, kept beside it.
 // Returns where it is. Throws when it cannot be made, and then nothing may be written.
 export function backupDatabase(dbPath: string): string {
-	const to = path.join(path.dirname(dbPath), "master.before-dj-utilities.db");
+	// One made when the app was still called DJ Utilities is the real "before" copy.
+	const old = path.join(path.dirname(dbPath), "master.before-dj-utilities.db");
+	if (fs.existsSync(old)) return old;
+	const to = path.join(path.dirname(dbPath), "master.before-cuesheet.db");
 	if (fs.existsSync(to)) return to;
 	const part = `${to}.${process.pid}.part`;
 	try {
@@ -714,7 +717,8 @@ const newRowId = (): string => String(crypto.randomInt(1, 0xffffffff));
 // Gives a track exactly the app tags `job` asks for, in one step that happens whole or not
 // at all: app tags it should no longer have are taken off, new tags are made in the
 // APP_TAG_GROUP category (made first if missing; a tag of the same name there is used
-// instead), and the rest are put on. The track's other My Tags are not touched. Doing it
+// instead), and the rest are put on. A category still under LEGACY_TAG_GROUP is used and
+// renamed. The track's other My Tags are not touched. Doing it
 // twice changes nothing.
 export function changeTags(bin: string, dbPath: string, job: TagChange): TagChangeResult {
 	const c = sqlValue(job.contentId);
@@ -741,7 +745,8 @@ export function changeTags(bin: string, dbPath: string, job: TagChange): TagChan
 		"create temp table dj_want (n integer, id text);",
 		"create temp table dj_group (id text);",
 		"BEGIN IMMEDIATE;",
-		`insert into dj_group select t.ID from djmdMyTag t where t.ParentID = 'root' and t.Attribute = 1 and ${live("t")} and trim(t.Name) = ${sqlValue(APP_TAG_GROUP)} order by t.Seq, t.ID limit 1;`,
+		`insert into dj_group select t.ID from djmdMyTag t where t.ParentID = 'root' and t.Attribute = 1 and ${live("t")} and trim(t.Name) in (${sqlValue(APP_TAG_GROUP)}, ${sqlValue(LEGACY_TAG_GROUP)}) order by trim(t.Name) = ${sqlValue(APP_TAG_GROUP)} desc, t.Seq, t.ID limit 1;`,
+		`update djmdMyTag set Name = ${sqlValue(APP_TAG_GROUP)}, updated_at = ${at} where ID = ${g} and trim(Name) = ${sqlValue(LEGACY_TAG_GROUP)};`,
 	];
 	if (create.length) {
 		const id = sqlValue(newRowId());
@@ -1124,9 +1129,12 @@ export function readLibrary(dbPath: string): RekordboxLibrary {
 }
 
 // The app's tags (the My Tags in the APP_TAG_GROUP category), and each track's app tags,
-// in Rekordbox's order. Rekordbox's other My Tags are left out.
+// in Rekordbox's order. Rekordbox's other My Tags are left out. A category still named
+// LEGACY_TAG_GROUP counts when there is none under APP_TAG_GROUP.
 function readTags(tagRows: Record<string, unknown>[], songTagRows: Record<string, unknown>[]): { tags: RekordboxTag[]; tagsOf: Map<string, string[]> } {
-	const group = tagRows.find((row) => text(row["id"]) && num(row["kind"]) === 1 && text(row["parent"]) === "root" && text(row["name"]).trim() === APP_TAG_GROUP);
+	const category = (name: string): Record<string, unknown> | undefined =>
+		tagRows.find((row) => text(row["id"]) && num(row["kind"]) === 1 && text(row["parent"]) === "root" && text(row["name"]).trim() === name);
+	const group = category(APP_TAG_GROUP) ?? category(LEGACY_TAG_GROUP);
 	const groupId = group ? text(group["id"]) : null;
 	const tags: RekordboxTag[] = [];
 	const known = new Set<string>();

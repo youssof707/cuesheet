@@ -31,7 +31,7 @@ function broadcast(channel: string, payload: unknown): void {
  */
 
 const GH_OWNER = "youssof707";
-const GH_REPO = "dj-utils";
+const GH_REPO = "cuesheet";
 const RELEASES_API = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases/latest`;
 
 /**
@@ -40,26 +40,33 @@ const RELEASES_API = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releas
  * launched from a DMG mount (/Volumes/…) or ~/Downloads, the swap script
  * would rm/cp against a read-only or unrelated location and silently
  * fail. Meanwhile Finder's "duplicate name" auto-rename could stamp out
- * a "DJ Utilities 2.app" sibling. Force everything through this one
+ * a "Cuesheet 2.app" sibling. Force everything through this one
  * canonical path.
  */
-const CANONICAL_INSTALL_PATH = "/Applications/DJ Utilities.app";
+const CANONICAL_INSTALL_PATH = "/Applications/Cuesheet.app";
+/**
+ * Where the app was installed when it was called DJ Utilities. Older
+ * updaters copy the new bundle over this path, so a build can still be
+ * running from it; the next update moves it to the canonical path.
+ */
+const LEGACY_INSTALL_PATH = "/Applications/DJ Utilities.app";
 const APPLICATIONS_DIR = "/Applications";
 
 /**
  * Matches sibling duplicate installs that macOS / Finder / a botched
  * previous update might have left behind. Explicitly does NOT match the
- * canonical `DJ Utilities.app`.
+ * canonical `Cuesheet.app` (or the legacy `DJ Utilities.app`).
  *
- *   "DJ Utilities 2.app"       ← Finder's numeric suffix
- *   "DJ Utilities (1).app"     ← Finder's parenthesized suffix
+ *   "Cuesheet 2.app"           ← Finder's numeric suffix
+ *   "Cuesheet (1).app"         ← Finder's parenthesized suffix
+ *   "DJ Utilities 2.app"       ← the same, from before the rename
  */
-const DUPLICATE_APP_NAME_RE = /^DJ Utilities(?: \d+| \(\d+\))\.app$/;
+const DUPLICATE_APP_NAME_RE = /^(?:Cuesheet|DJ Utilities)(?: \d+| \(\d+\))\.app$/;
 
 /**
  * Where we tee the swap script's output. macOS convention is
  * ~/Library/Logs/<appName>/. Electron's `app.getPath('logs')` returns
- * exactly that (with appName = productName = "DJ Utilities"). Kept in
+ * exactly that (with appName = productName = "Cuesheet"). Kept in
  * a stable location so we can `tail -f` it during postmortems instead of
  * hunting through /tmp.
  */
@@ -251,7 +258,7 @@ async function mountDmg(dmgPath: string): Promise<string> {
 }
 
 /**
- * Given a mountpoint like `/Volumes/DJ Utilities 1.13.0`, return the
+ * Given a mountpoint like `/Volumes/Cuesheet 1.13.0`, return the
  * absolute path of the .app bundle inside (there's typically exactly one).
  */
 async function findAppInMount(mountpoint: string): Promise<string> {
@@ -264,7 +271,7 @@ async function findAppInMount(mountpoint: string): Promise<string> {
 /**
  * Silently sweep `/Applications/` for sibling duplicate installs and
  * remove them. Called from `app.whenReady()` on every launch, so any
- * lingering `DJ Utilities 2.app` from a previous botched update or a
+ * lingering `Cuesheet 2.app` from a previous botched update or a
  * user's manual drag-and-drop disappears on next start with zero UI
  * prompts.
  *
@@ -306,17 +313,18 @@ export async function cleanupDuplicateInstalls(): Promise<string[]> {
  *
  * `set -eo pipefail` on top means any step's failure halts the script — no
  * more "copy silently failed but we relaunched anyway" mystery half-installs.
- * Errors + the resolved paths are teed to ~/Library/Logs/DJ Utilities/updater.log.
+ * Errors + the resolved paths are teed to ~/Library/Logs/Cuesheet/updater.log.
  */
 async function scheduleSwapAndRelaunch(
 	mountpoint: string,
 	newAppPath: string,
 	installedAppPath: string,
 	dmgPath: string,
+	legacyAppPath: string | null,
 ): Promise<void> {
 	const scriptPath = join(
 		tmpdir(),
-		`dju-updater-${Date.now()}-${process.pid}.sh`,
+		`cuesheet-updater-${Date.now()}-${process.pid}.sh`,
 	);
 	const logPath = updaterLogPath();
 	// Make sure the log directory exists — app.getPath('logs') creates it
@@ -377,7 +385,14 @@ echo "[updater] staged new bundle at $STAGE"
 rm -rf "$INSTALL"
 mv "$STAGE" "$INSTALL"
 echo "[updater] swap complete"
-
+${legacyAppPath ? `
+# Running from the bundle installed under the app's old name: the new one is
+# in place, so the old one goes.
+LEGACY=${sq(legacyAppPath)}
+case "$LEGACY" in
+  /Applications/*.app) rm -rf "$LEGACY"; echo "[updater] removed old bundle $LEGACY" ;;
+esac
+` : ""}
 echo "[updater] relaunching $INSTALL"
 open -n "$INSTALL"
 
@@ -406,21 +421,22 @@ rm -f ${sq(scriptPath)} || true
  */
 export async function downloadAndInstall(downloadUrl: string): Promise<void> {
 	// Walk up from the exe path to the .app bundle:
-	//   /Applications/DJ Utilities.app/Contents/MacOS/DJ Utilities
+	//   /Applications/Cuesheet.app/Contents/MacOS/Cuesheet
 	//     → dirname × 3 → the .app itself.
 	const exe = app.getPath("exe");
 	const runningFrom = resolve(dirname(exe), "..", "..");
-	if (runningFrom !== CANONICAL_INSTALL_PATH) {
+	if (runningFrom !== CANONICAL_INSTALL_PATH && runningFrom !== LEGACY_INSTALL_PATH) {
 		// Don't guess. If the user launched from ~/Downloads, a DMG mount,
 		// or anywhere else, we'd either be rm/cp'ing a read-only volume
 		// or leaving orphan bundles. Force them to move it first.
 		throw new Error(
-			`DJ Utilities is running from ${runningFrom}, not ${CANONICAL_INSTALL_PATH}. ` +
-				`Move DJ Utilities.app into /Applications/ (drag it there in Finder) ` +
+			`Cuesheet is running from ${runningFrom}, not ${CANONICAL_INSTALL_PATH}. ` +
+				`Move Cuesheet.app into /Applications/ (drag it there in Finder) ` +
 				`and relaunch before updating.`,
 		);
 	}
 	const installedAppPath = CANONICAL_INSTALL_PATH;
+	const legacyAppPath = runningFrom === LEGACY_INSTALL_PATH ? LEGACY_INSTALL_PATH : null;
 
 	broadcast("updater:status", { phase: "downloading" });
 	const dmgName = basename(new URL(downloadUrl).pathname);
@@ -453,6 +469,7 @@ export async function downloadAndInstall(downloadUrl: string): Promise<void> {
 		newAppPath,
 		installedAppPath,
 		dmgPath,
+		legacyAppPath,
 	);
 
 	// Give the renderer a beat to render the "restarting" state before we

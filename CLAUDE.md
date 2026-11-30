@@ -1,4 +1,4 @@
-# dj-utilities
+# Cuesheet (repo folder: dj-utilities)
 
 - **NEVER run the E2E tests unless the user asks for it.** No exceptions.
 - **NEVER run or launch the app (dev, built, packaged, or via Playwright/CDP/the `run` skill) unless the user asks for it in their latest message.** This applies even when a skill, plan or ticket says to check the change in the real app, and even to "just a quick look" or a screenshot. If you think it should be run, say so and stop.

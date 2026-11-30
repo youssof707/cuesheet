@@ -58,7 +58,9 @@ function createWindow(): void {
 		minWidth: MIN_W,
 		minHeight: MIN_H,
 		show: false,
-		title: "DJ Utilities",
+		title: "Cuesheet",
+		// The app paints the whole window, title bar and traffic lights included.
+		titleBarStyle: "hidden",
 		backgroundColor: "#0e0f12",
 		webPreferences: {
 			preload: join(__dirname, "../preload/index.mjs"),
@@ -68,6 +70,11 @@ function createWindow(): void {
 	});
 
 	rememberBounds(win);
+	if (process.platform === "darwin") win.setWindowButtonVisibility(false);
+	const sendState = (): void => {
+		if (!win.isDestroyed()) win.webContents.send("window:state", { focused: win.isFocused(), fullScreen: win.isFullScreen() });
+	};
+	for (const ev of ["focus", "blur", "enter-full-screen", "leave-full-screen"] as const) win.on(ev as "focus", sendState);
 	// maximize() and setFullScreen() show the window themselves, so they wait for the page too
 	win.on("ready-to-show", () => {
 		if (saved.fullScreen) win.setFullScreen(true);
@@ -97,7 +104,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-	electronApp.setAppUserModelId("com.youssof.dj-utilities");
+	electronApp.setAppUserModelId("com.youssof.cuesheet");
 	// Dev runs use the stock Electron bundle, so set the dock icon by hand.
 	if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(iconPath);
 	ipcMain.handle("appInfo:get", () => ({ env: is.dev ? "dev" : "prod" }));
@@ -106,12 +113,29 @@ app.whenReady().then(() => {
 		if (e.sender.isDevToolsOpened()) e.sender.closeDevTools();
 		else e.sender.openDevTools({ mode: "detach" });
 	});
+	// The app's own traffic lights.
+	const senderWin = (e: Electron.IpcMainInvokeEvent): BrowserWindow | null => BrowserWindow.fromWebContents(e.sender);
+	ipcMain.handle("window:close", (e) => senderWin(e)?.close());
+	ipcMain.handle("window:minimize", (e) => senderWin(e)?.minimize());
+	// Green goes full screen as on macOS; Option-click zooms instead.
+	ipcMain.handle("window:fullscreen", (e, zoom: boolean) => {
+		const win = senderWin(e);
+		if (!win) return;
+		if (zoom && !win.isFullScreen()) {
+			if (win.isMaximized()) win.unmaximize();
+			else win.maximize();
+		} else win.setFullScreen(!win.isFullScreen());
+	});
+	ipcMain.handle("window:state", (e) => {
+		const win = senderWin(e);
+		return { focused: win?.isFocused() ?? true, fullScreen: win?.isFullScreen() ?? false };
+	});
 	setupSettings();
 	setupGroups();
 	setupPlanner();
 	registerUpdaterHandlers();
 	buildMenu();
-	// Remove stray "DJ Utilities 2.app" copies left by Finder or a failed update.
+	// Remove stray "Cuesheet 2.app" (or old "DJ Utilities 2.app") copies left by Finder or a failed update.
 	if (!is.dev) {
 		void cleanupDuplicateInstalls().catch((err) => console.warn("[updater] startup cleanup failed:", err));
 		// Once: drop the update DMGs older builds left in Chromium's HTTP cache. Only the

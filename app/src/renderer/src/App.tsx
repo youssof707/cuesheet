@@ -16,6 +16,7 @@ import { place } from "@shared/trackEdit";
 import { TrackEditor } from "./planner/TrackEditor";
 import { Updater, updateModalOpen } from "./Updater";
 import { VersionChip } from "./VersionChip";
+import { TrafficLights } from "./TrafficLights";
 
 function isTyping(): boolean {
 	const el = document.activeElement;
@@ -473,6 +474,12 @@ export default function App() {
 	// the screen changes, and its dialog shows on the Home screen too.
 	return (
 		<div className="app">
+			{/* Home and Settings have no top bar: the lights and a drag strip float over their top padding */}
+			{screen !== "editor" && (
+				<div className="window-drag">
+					<TrafficLights />
+				</div>
+			)}
 			{screen === "home" ? (
 				<>
 					{loaded && <Home />}

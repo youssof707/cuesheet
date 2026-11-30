@@ -88,7 +88,10 @@ export type RekordboxTrack = { id: string; title: string; artist: string; bpm: n
 export type RekordboxPlaylist = { id: string; name: string; tracks: string[] };
 // The tags this app made, which are Rekordbox My Tags in a category of their own
 // (APP_TAG_GROUP), in Rekordbox's order. Rekordbox's other My Tags are left out.
-export const APP_TAG_GROUP = "DJ Utilities";
+export const APP_TAG_GROUP = "Cuesheet";
+// The category's name from when the app was called DJ Utilities. It is still read, and
+// renamed to APP_TAG_GROUP the next time the app changes a track's tags.
+export const LEGACY_TAG_GROUP = "DJ Utilities";
 export type RekordboxTag = { id: string; name: string };
 // `canTag` is false when this build cannot write to Rekordbox's database.
 export type RekordboxLibrary = { tracks: RekordboxTrack[]; playlists: RekordboxPlaylist[]; tags: RekordboxTag[]; canTag?: boolean };

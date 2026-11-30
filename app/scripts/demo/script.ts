@@ -3,7 +3,7 @@
 
 export const LINES = {
 	a1: "This is a whole DJ set. Every transition, every tempo change, every double drop, worked out on a timeline before I've touched a deck.",
-	a2: "It's called DJ Utilities, and this is how it works.",
+	a2: "It's called Cuesheet, and this is how it works.",
 	b1: "Every set you plan lives here, and it saves itself as you go.",
 	b3: "Rename them, duplicate them, or delete the ones you're done with.",
 	b4: "And settings is where you choose the folder your edits are saved to.",
@@ -32,7 +32,7 @@ export const LINES = {
 	j1: "Hot cues and memory cues go straight onto the timeline, and they're written back to Rekordbox.",
 	k1: "Tag tracks while you dig, so you can find them next time.",
 	l1: "And if you just want to listen to the whole thing in the car, export it as one mix.",
-	m1: "That's DJ Utilities. Plan it at home, and walk in knowing exactly how it goes.",
+	m1: "That's Cuesheet. Plan it at home, and walk in knowing exactly how it goes.",
 } as const;
 
 // Which lines are voiced together.

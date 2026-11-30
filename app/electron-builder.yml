@@ -1,5 +1,5 @@
-appId: com.youssof.dj-utilities
-productName: DJ Utilities
+appId: com.youssof.cuesheet
+productName: Cuesheet
 # The audio worker is started with `new Worker(<path>/worker.js)`; keep the app
 # unpacked so that path is a real file rather than one inside an asar archive.
 asar: false

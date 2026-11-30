@@ -79,4 +79,4 @@ jobs:
           tag_name: v${{ steps.bump.outputs.version }}
           name: v${{ steps.bump.outputs.version }}
           generate_release_notes: true
-          files: app/dist/dj-utilities-${{ steps.bump.outputs.version }}-arm64.dmg
+          files: app/dist/cuesheet-${{ steps.bump.outputs.version }}-arm64.dmg

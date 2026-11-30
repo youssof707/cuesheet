@@ -53,7 +53,7 @@ beforeAll(async () => {
 			SONG_MY_TAG_TABLE,
 			...myTagRows(
 				[
-					{ id: "g1", name: "DJ Utilities", tags: [["x1", "Techno"], ["x2", "House"], ["x3", "Peak Time"]] },
+					{ id: "g1", name: "Cuesheet", tags: [["x1", "Techno"], ["x2", "House"], ["x3", "Peak Time"]] },
 					{ id: "g2", name: "Genre", tags: [["x4", "Deep"]] },
 				],
 				[
