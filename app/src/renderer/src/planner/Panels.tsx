@@ -189,86 +189,98 @@ export function TopBar() {
 	const beats = contentBeats({ ...doc, tempos: [] });
 	const length = beats > 0 ? new TempoMap(tempoPoints(doc), doc.bpm).secondsAtBeat(beats) : 0;
 	return (
-		<header className="topbar" data-testid="topbar">
-			<TrafficLights />
-			<button className="ghost back" data-testid="all-sets" aria-label="All sets" onClick={() => void goHome()}>
-				‹
-			</button>
-			<button className={`ghost sidebar-toggle${libraryOpen ? " on" : ""}`} data-testid="library-toggle" aria-label={libraryOpen ? "Hide sidebar" : "Show sidebar"} aria-pressed={libraryOpen} onClick={() => store.set({ libraryOpen: !libraryOpen })}>
-				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-					<rect x="3" y="4.5" width="18" height="15" rx="2.5" />
-					<path d="M9.5 4.5v15" />
-					{libraryOpen && <path d="M3.9 6.5h4.7v11H3.9z" fill="currentColor" stroke="none" />}
-				</svg>
-			</button>
-			{/* The set's name is in the window's title; it is only typed here when a new set asks for it. */}
-			{renaming && (
-				<NameEdit
-					key={setGen}
-					name={setName ?? ""}
-					testId="set-name-input"
-					placeholder="Name this set"
-					onDone={(next) => {
-						setRenaming(false);
-						if (next !== null && setId) void renameSet(setId, next);
-					}}
-				/>
-			)}
-			<BpmField />
-			<div className="transport">
-				<button className={`play${playing ? " on" : ""}`} data-testid="play" onClick={() => engine.toggle()}>
-					{playing ? (
-						<svg viewBox="0 0 16 16" width="14" height="14">
-							<rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor" />
-						</svg>
-					) : (
-						<svg viewBox="0 0 16 16" width="14" height="14">
-							<path d="M4 2.5v11l9-5.5z" fill="currentColor" />
-						</svg>
-					)}
-				</button>
-				<Position />
+		<>
+			{/* The window's own title row: the lights, the app and the open set. A new set is named here. */}
+			<div className="titlebar" data-testid="titlebar">
+				<TrafficLights />
+				<span className="app-name">Cuesheet</span>
+				<span className="title-sep" aria-hidden="true">
+					/
+				</span>
+				{renaming ? (
+					<NameEdit
+						key={setGen}
+						name={setName ?? ""}
+						testId="set-name-input"
+						placeholder="Name this set"
+						onDone={(next) => {
+							setRenaming(false);
+							if (next !== null && setId) void renameSet(setId, next);
+						}}
+					/>
+				) : (
+					<span className="set-title" data-testid="set-title">
+						{name}
+					</span>
+				)}
 			</div>
-			<div className="spacer" />
-			{working > 0 && (
-				<div className="working" data-testid="working">
-					<span className="spinner" />
-					Stretching {working} track{working === 1 ? "" : "s"}
+			<header className="topbar" data-testid="topbar">
+				<button className="ghost back" data-testid="all-sets" aria-label="All sets" onClick={() => void goHome()}>
+					‹
+				</button>
+				<button className={`ghost sidebar-toggle${libraryOpen ? " on" : ""}`} data-testid="library-toggle" aria-label={libraryOpen ? "Hide sidebar" : "Show sidebar"} aria-pressed={libraryOpen} onClick={() => store.set({ libraryOpen: !libraryOpen })}>
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+						<rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+						<path d="M9.5 4.5v15" />
+						{libraryOpen && <path d="M3.9 6.5h4.7v11H3.9z" fill="currentColor" stroke="none" />}
+					</svg>
+				</button>
+				<BpmField />
+				<div className="transport">
+					<button className={`play${playing ? " on" : ""}`} data-testid="play" onClick={() => engine.toggle()}>
+						{playing ? (
+							<svg viewBox="0 0 16 16" width="14" height="14">
+								<rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor" />
+							</svg>
+						) : (
+							<svg viewBox="0 0 16 16" width="14" height="14">
+								<path d="M4 2.5v11l9-5.5z" fill="currentColor" />
+							</svg>
+						)}
+					</button>
+					<Position />
 				</div>
-			)}
-			{tempo !== null && tempo.left > 0 && (
-				<div className="working" data-testid="tempo-working">
-					<span className="spinner" />
-					Stretching to tempo changes {Math.round(tempo.pct * 100)}%
+				<div className="spacer" />
+				{working > 0 && (
+					<div className="working" data-testid="working">
+						<span className="spinner" />
+						Stretching {working} track{working === 1 ? "" : "s"}
+					</div>
+				)}
+				{tempo !== null && tempo.left > 0 && (
+					<div className="working" data-testid="tempo-working">
+						<span className="spinner" />
+						Stretching to tempo changes {Math.round(tempo.pct * 100)}%
+					</div>
+				)}
+				{length > 0 && (
+					<div className="set-length" data-testid="set-length">
+						{fmtLength(length)}
+					</div>
+				)}
+				<div className="zoom" role="group" aria-label="Zoom">
+					<button className="ghost icon" onClick={() => zoomAround(1 / 1.5)}>
+						−
+					</button>
+					<button className="ghost" onClick={zoomToFit}>
+						Fit
+					</button>
+					<button className="ghost icon" onClick={() => zoomAround(1.5)}>
+						+
+					</button>
 				</div>
-			)}
-			{length > 0 && (
-				<div className="set-length" data-testid="set-length">
-					{fmtLength(length)}
-				</div>
-			)}
-			<div className="zoom" role="group" aria-label="Zoom">
-				<button className="ghost icon" onClick={() => zoomAround(1 / 1.5)}>
-					−
+				<PlaylistToggle />
+				<button className="primary" data-testid="export" onClick={openExport}>
+					Export
 				</button>
-				<button className="ghost" onClick={zoomToFit}>
-					Fit
-				</button>
-				<button className="ghost icon" onClick={() => zoomAround(1.5)}>
-					+
-				</button>
-			</div>
-			<PlaylistToggle />
-			<button className="primary" data-testid="export" onClick={openExport}>
-				Export
-			</button>
-			<label className="switch">
-				<span>Cues</span>
-				<button role="switch" aria-checked={showCues} className={`switch-track${showCues ? " on" : ""}`} data-testid="cues-toggle" onClick={() => store.set({ showCues: !showCues })}>
-					<span className="switch-knob" />
-				</button>
-			</label>
-		</header>
+				<label className="switch">
+					<span>Cues</span>
+					<button role="switch" aria-checked={showCues} className={`switch-track${showCues ? " on" : ""}`} data-testid="cues-toggle" onClick={() => store.set({ showCues: !showCues })}>
+						<span className="switch-knob" />
+					</button>
+				</label>
+			</header>
+		</>
 	);
 }
 

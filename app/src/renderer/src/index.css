@@ -148,8 +148,44 @@ input.bad {
 	flex-direction: column;
 	height: 100%;
 }
+.titlebar {
+	height: 38px;
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 18px 0 20px;
+	background: var(--panel);
+	font-size: 13px;
+	white-space: nowrap;
+	min-width: 0;
+}
+.titlebar .traffic-lights {
+	margin-right: 6px;
+}
+.app-name {
+	font-weight: 600;
+	color: var(--text);
+	flex: none;
+}
+.title-sep {
+	color: var(--muted);
+	flex: none;
+}
+.set-title {
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+.titlebar input.name-edit {
+	height: 24px;
+	padding-top: 0;
+	padding-bottom: 0;
+	font-size: 13px;
+}
 .topbar {
-	height: 60px;
+	height: 48px;
 	flex: none;
 	display: flex;
 	align-items: center;
@@ -158,8 +194,9 @@ input.bad {
 	background: var(--panel);
 	border-bottom: 1px solid var(--line);
 }
-/* The window is moved by its top bar (or, on Home and Settings, a strip over the top padding).
+/* The window is moved by its title row and top bar (or, on Home and Settings, a strip over the top padding).
    Anything clickable in there, and anything drawn over it, opts out. */
+.titlebar,
 .topbar,
 .window-drag {
 	-webkit-app-region: drag;
@@ -171,6 +208,7 @@ input.bad {
 .topbar [role="button"],
 .topbar [role="slider"],
 .topbar label,
+.titlebar input,
 .window-drag .traffic-lights,
 .modal-backdrop,
 .menu,

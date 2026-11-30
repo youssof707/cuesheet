@@ -62,8 +62,8 @@ describe("sets kept by the app", () => {
 		await waitReady(h.page);
 	});
 
-	it("shows the open set's name only in the window title, and renames it from the list", async () => {
-		expect(await h.page.getByTestId("topbar").textContent()).not.toContain(onDisk(id).name);
+	it("shows the open set's name in the title row, and renames it from the list", async () => {
+		expect(await h.page.getByTestId("set-title").textContent()).toBe(onDisk(id).name);
 		await h.page.getByTestId("all-sets").click();
 		await h.page.getByTestId("home").waitFor();
 		await row(onDisk(id).name).getByTestId("set-rename").click();
