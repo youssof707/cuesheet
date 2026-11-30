@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { emptyDoc, LANES, type Cue, type CueRow, type ExportResult, type PlannerDoc, type PlannerTrack, type ProbeResult, type SetInfo, type Settings } from "@shared/planner";
 import type { AutoLink } from "@shared/cdj";
+import type { ClipGroup } from "@shared/clipboard";
 import type { EditSection } from "@shared/trackEdit";
 import { normalizeDoc } from "@shared/renderings";
 
@@ -103,7 +104,11 @@ export type State = {
 	exportUi: ExportUi | null;
 	menu: MenuUi;
 	toast: string | null;
-	libraryOpen: boolean;
+	toastTone: "error" | "info"; // an error is red; info is a plain note
+	toastGroup: { id: string; name: string } | null; // a group the toast is about: it offers a rename
+	libraryOpen: boolean; // the sidebar: the library, or the kept groups
+	sidebarTab: "library" | "groups";
+	groups: ClipGroup[] | null; // the kept groups of clips; null until read
 	libraryPlaylist: string | null; // the Rekordbox playlist the library shows; null for all tracks
 	librarySort: LibrarySort;
 	libraryFilter: LibraryFilter;
@@ -165,7 +170,11 @@ let state: State = {
 	exportUi: null,
 	menu: null,
 	toast: null,
+	toastTone: "error",
+	toastGroup: null,
 	libraryOpen: true,
+	sidebarTab: "library",
+	groups: null,
 	libraryPlaylist: null,
 	librarySort: { by: "number", down: false },
 	libraryFilter: NO_FILTER,
@@ -281,10 +290,16 @@ export function newId(prefix: string): string {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(message: string): void {
+export function toast(message: string, tone: "error" | "info" = "error", group: { id: string; name: string } | null = null): void {
+	store.set({ toast: message, toastTone: tone, toastGroup: group });
+	keepToast(false);
+}
+
+// Holds the toast up while the user works in it (renaming a group); letting go starts its
+// time again.
+export function keepToast(hold: boolean): void {
 	clearTimeout(toastTimer);
-	store.set({ toast: message });
-	toastTimer = setTimeout(() => store.set({ toast: null }), 6000);
+	if (!hold) toastTimer = setTimeout(() => store.set({ toast: null, toastGroup: null }), 6000);
 }
 
 export function errorText(e: unknown): string {

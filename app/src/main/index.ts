@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain, screen, session, shell, type Rectangle } f
 import { join } from "path";
 import { electronApp, is } from "@electron-toolkit/utils";
 import { buildMenu, registerLibraryScheme, setupPlanner } from "./planner";
+import { setupGroups } from "./groups";
 import { httpCacheCleared, markHttpCacheCleared, saveWindowState, setupSettings, windowState } from "./settings";
 import { cleanupDuplicateInstalls, registerUpdaterHandlers } from "./updater";
 
@@ -106,6 +107,7 @@ app.whenReady().then(() => {
 		else e.sender.openDevTools({ mode: "detach" });
 	});
 	setupSettings();
+	setupGroups();
 	setupPlanner();
 	registerUpdaterHandlers();
 	buildMenu();

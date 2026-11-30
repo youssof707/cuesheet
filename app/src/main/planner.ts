@@ -1644,7 +1644,7 @@ export function buildMenu(): void {
 		{
 			label: "File",
 			submenu: [
-				{ label: "New Set", accelerator: "CmdOrCtrl+N", click: act("new") },
+				{ label: "New Set", click: act("new") },
 				{ label: "All Sets", accelerator: "CmdOrCtrl+O", click: act("sets") },
 				{ type: "separator" },
 				{ label: "Import Audio…", accelerator: "CmdOrCtrl+I", click: act("import") },
@@ -1665,6 +1665,7 @@ export function buildMenu(): void {
 				{ type: "separator" },
 				{ label: "Split at Playhead", accelerator: "CmdOrCtrl+S", click: act("split") },
 				{ label: "Duplicate", accelerator: "CmdOrCtrl+D", click: act("duplicate") },
+				{ label: "Group Clips", accelerator: "CmdOrCtrl+G", click: act("group") },
 				{ label: "Mute or Unmute Clips", accelerator: "CmdOrCtrl+M", click: act("mute") },
 				{ label: "Mute or Unmute Bass", accelerator: "CmdOrCtrl+B", click: act("bass") },
 				{ label: "Delete", click: act("delete") },

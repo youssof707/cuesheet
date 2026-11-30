@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { ClipGroup, GroupCreateResult, Snippet } from "../shared/clipboard";
 import type { UpdateCheckResult, UpdatePhase, UpdateProgress } from "../shared/updater";
 import type { EditExportRequest, EditExportResult, Settings, ExportProgress, ExportRequest, ExportResult, PlannerDoc, CueChange, CueInfo, CueRow, ProbeResult, RampRequest, RekordboxGrid, RekordboxLibrary, PlaylistStatus, TagChange, TagChangeResult, SetFile, SetInfo, SetView, StretchProgress, StretchRequest, StretchResult } from "../shared/planner";
 
@@ -60,6 +61,12 @@ const api = {
 	getSettings: (): Promise<Settings> => ipcRenderer.invoke("settings:get"),
 	setSettings: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke("settings:set", patch),
 	chooseFolder: (): Promise<string | null> => ipcRenderer.invoke("settings:choose-folder"),
+	// Groups of clips with their arrangement (the copy and paste snippet), kept for every set.
+	// Creating one with the same arrangement as a kept group returns it with `created` false.
+	listGroups: (): Promise<ClipGroup[]> => ipcRenderer.invoke("groups:list"),
+	createGroup: (snippet: Snippet, name: string): Promise<GroupCreateResult> => ipcRenderer.invoke("groups:create", snippet, name),
+	renameGroup: (id: string, name: string): Promise<ClipGroup> => ipcRenderer.invoke("groups:rename", id, name),
+	deleteGroup: (id: string): Promise<void> => ipcRenderer.invoke("groups:delete", id),
 	// Sets live in the app's own storage; nothing here ever asks where to put a file.
 	listSets: (): Promise<SetInfo[]> => ipcRenderer.invoke("planner:sets-list"),
 	openSet: (id: string): Promise<SetFile> => ipcRenderer.invoke("planner:set-open", id),

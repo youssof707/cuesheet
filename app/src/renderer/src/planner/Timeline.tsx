@@ -4,9 +4,9 @@ import { cueMarks } from "@shared/cues";
 import { tracksToEdit } from "@shared/cdj";
 import { fadeGain, fitFades } from "@shared/fades";
 import { blocksToPoints, bpmAt } from "@shared/tempo";
-import { addTempo, toggleTempo, BEAT_GRID_MIN_PX, gridStepBeats, clampScroll, contentBeats, deleteSelection, importPaths, MIN_CLIP_BEATS, NEW_TEMPO_BEATS, parseWholeBpm, setTempoBpm, splitAt, tempoPoints, toggleClipsFlag, toggleMute, toggleSolo, zoomAround } from "./actions";
+import { addTempo, toggleTempo, BEAT_GRID_MIN_PX, gridStepBeats, clampScroll, contentBeats, deleteSelection, importPaths, MIN_CLIP_BEATS, NEW_TEMPO_BEATS, parseWholeBpm, placeGroup, setTempoBpm, splitAt, tempoPoints, toggleClipsFlag, toggleMute, toggleSolo, zoomAround } from "./actions";
 import { cueSpot, placeCue } from "./cues";
-import { useLibraryDrop } from "./libraryDrag";
+import { useGroupDrop, useLibraryDrop } from "./libraryDrag";
 import { refreshTrackKeys } from "./trackKeys";
 import { engine } from "./engine";
 import { clipTempoProgress, isExporting, mediaFor, type Media } from "./media";
@@ -790,6 +790,7 @@ function Lanes({ width }: { width: number }) {
 	};
 
 	useLibraryDrop(ref, (d) => void importPaths([d.path], laneAt(d.clientY), Math.max(0, snap(beatAt(d.clientX), d))));
+	useGroupDrop(ref, (d) => placeGroup(d.group, { beat: Math.max(0, snap(beatAt(d.clientX), d)), lane: laneAt(d.clientY) }));
 
 	const selTempo = selection.length === 1 ? doc.tempos.find((t) => t.id === selection[0]) : undefined;
 

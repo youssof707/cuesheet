@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { autoSave, copySelection, deleteSelection, pasteText, duplicateSelection, exportClips, flagTargets, importPaths, importViaDialog, flushAutoSave, goHome, moveSelectionLanes, newSet, nudgeSelection, openExport, openSet, refreshSets, runExport, saveBeforeClose, selectAll, splitAtPlayhead, toggleClipsFlag, watchCues, zoomAround, zoomToFit } from "./planner/actions";
+import { autoSave, copySelection, deleteSelection, groupSelection, pasteText, duplicateSelection, exportClips, flagTargets, importPaths, importViaDialog, flushAutoSave, goHome, moveSelectionLanes, newSet, nudgeSelection, openExport, openSet, refreshSets, runExport, saveBeforeClose, selectAll, splitAtPlayhead, toggleClipsFlag, watchCues, zoomAround, zoomToFit } from "./planner/actions";
 import { stopEditPreview, toggleEditPreview } from "./planner/editPlayer";
 import { engine } from "./planner/engine";
 import { initMedia, reconcileMedia, tempoProgress } from "./planner/media";
@@ -115,6 +115,9 @@ function runAction(action: string): void {
 		case "duplicate":
 			duplicateSelection();
 			break;
+		case "group":
+			groupSelection();
+			break;
 		case "mute":
 			toggleClipsFlag(flagTargets(), "muted");
 			break;
@@ -151,6 +154,7 @@ function shortcut(e: KeyboardEvent): string | null {
 		if (k === "arrowdown" && !e.shiftKey) return "lane-down";
 		if (k === "a") return "select-all";
 		if (k === "d") return "duplicate";
+		if (k === "g" && !e.shiftKey) return "group";
 		if (k === "m" && !e.shiftKey) return "mute";
 		if (k === "b" && !e.shiftKey) return "bass";
 		if (k === "s" && !e.shiftKey) return "split";

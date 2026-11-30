@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cueName, sameMoment } from "@shared/cues";
 import type { PlannerDoc } from "@shared/planner";
 import { TempoMap, isFlat, snapBpm } from "@shared/tempo";
-import { alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
+import { alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, groupSelection, renameGroup, selectedClipCount, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
 import { PlaylistToggle } from "./PlaylistMode";
 import { addCue, deleteCue, waitForHotCue } from "./cues";
 import { engine } from "./engine";
 import { mediaFor, retryMedia, tempoProgress, workingCount } from "./media";
-import { store, useStore } from "./store";
+import { keepToast, store, useStore } from "./store";
 import { cancelEditReplace, confirmEditReplace, editAlignToGrid, editCanAlign, openAutoEdit, openTrackEdit } from "./trackEdit";
 import { tracksToEdit } from "@shared/cdj";
 
@@ -192,8 +192,12 @@ export function TopBar() {
 			<button className="ghost back" data-testid="all-sets" aria-label="All sets" onClick={() => void goHome()}>
 				‹
 			</button>
-			<button className={`ghost${libraryOpen ? " on" : ""}`} data-testid="library-toggle" onClick={() => store.set({ libraryOpen: !libraryOpen })}>
-				Library
+			<button className={`ghost sidebar-toggle${libraryOpen ? " on" : ""}`} data-testid="library-toggle" aria-label={libraryOpen ? "Hide sidebar" : "Show sidebar"} aria-pressed={libraryOpen} onClick={() => store.set({ libraryOpen: !libraryOpen })}>
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+					<rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+					<path d="M9.5 4.5v15" />
+					{libraryOpen && <path d="M3.9 6.5h4.7v11H3.9z" fill="currentColor" stroke="none" />}
+				</svg>
 			</button>
 			{/* The set's name is in the window's title; it is only typed here when a new set asks for it. */}
 			{renaming && (
@@ -572,6 +576,7 @@ export function ClipMenu() {
 	const cueEdit = useStore((s) => s.cueEdit);
 	const playlistMode = useStore((s) => s.playlistMode);
 	const editSelection = useStore((s) => s.trackEdit?.selection);
+	const selection = useStore((s) => s.selection);
 	useEffect(() => {
 		if (!menu) return;
 		const close = (): void => store.set({ menu: null });
@@ -591,6 +596,8 @@ export function ClipMenu() {
 	const track = clip && doc.tracks.find((t) => t.id === clip.trackId);
 	// Playlist mode: a track a CDJ could not play straight through can be edited automatically.
 	const toEdit = !!track && playlistMode && tracksToEdit(doc).has(track.id);
+	// Two or more clips selected, this one among them: they can be kept as a group.
+	const grouping = !!clip && selection.includes(clip.id) && selectedClipCount() > 1;
 	const item = (label: string, fn: () => void, opts: { disabled?: boolean; hint?: string; testId?: string; key?: string } = {}): ReactNode => (
 		<button
 			key={opts.key ?? label}
@@ -618,6 +625,7 @@ export function ClipMenu() {
 				{item(flagAllOn(targets, "muted") ? "Unmute clip" : "Mute clip", () => toggleClipsFlag(targets, "muted"), { hint: "⌘M", testId: "menu-mute" })}
 				{item(flagAllOn(targets, "lowCut") ? "Unmute bass" : "Mute bass", () => toggleClipsFlag(targets, "lowCut"), { hint: "⌘B", testId: "menu-lowcut" })}
 				{item("Duplicate", duplicateSelection, { hint: "⌘D", testId: "menu-duplicate" })}
+				{grouping && item("Group", groupSelection, { hint: "⌘G", testId: "menu-group" })}
 				{item("Align to grid", alignSelectionToGrid, { disabled: !track || alignPoint(track) === null, testId: "menu-align" })}
 				{item("Delete", deleteSelection, { hint: "⌫", testId: "menu-delete" })}
 				<hr />
@@ -650,7 +658,7 @@ export function ClipMenu() {
 		const ids = sectionIds;
 		return item("Align to grid", () => editAlignToGrid(ids), { disabled: !editCanAlign(ids), testId: "menu-edit-align" });
 	};
-	const count = (clip ? 9 + (toEdit ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length : 0);
+	const count = (clip ? 9 + (toEdit ? 1 : 0) + (grouping ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length : 0);
 	const x = Math.min(menu.x, window.innerWidth - 230);
 	const y = Math.max(0, Math.min(menu.y, window.innerHeight - 20 - count * 31));
 	return (
@@ -686,10 +694,39 @@ export function CueWait() {
 
 export function Toast() {
 	const toast = useStore((s) => s.toast);
+	const tone = useStore((s) => s.toastTone);
+	const group = useStore((s) => s.toastGroup);
+	const [renaming, setRenaming] = useState(false);
+	useEffect(() => setRenaming(false), [toast, group]);
 	if (!toast) return null;
 	return (
-		<div className="toast" data-testid="toast" onClick={() => store.set({ toast: null })}>
-			{toast}
+		<div className={tone === "info" ? "toast info" : "toast"} data-testid="toast" onClick={() => !renaming && store.set({ toast: null, toastGroup: null })}>
+			{renaming && group ? (
+				<NameEdit
+					name={group.name}
+					testId="group-rename-input"
+					onDone={(name) => {
+						setRenaming(false);
+						keepToast(false);
+						if (name !== null) renameGroup(group.id, name);
+					}}
+				/>
+			) : (
+				<span data-testid="toast-text">{toast}</span>
+			)}
+			{group && !renaming && (
+				<button
+					className="ghost"
+					data-testid="group-rename"
+					onClick={(e) => {
+						e.stopPropagation();
+						keepToast(true);
+						setRenaming(true);
+					}}
+				>
+					Rename
+				</button>
+			)}
 		</div>
 	);
 }

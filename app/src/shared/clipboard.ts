@@ -107,3 +107,44 @@ export function pasteSnippet(doc: PlannerDoc, snip: Snippet, atBeat: number, new
 	}
 	return { doc: { ...doc, tracks, clips: [...doc.clips, ...clips], tempos: [...kept, ...tempos] }, ids: [...clips, ...tempos].map((x) => x.id) };
 }
+
+// The snippet with its clips moved so the topmost one sits on `lane`, keeping the spacing
+// between lanes; it moves only as far as the lanes allow.
+export function moveToLane(snip: Snippet, lane: number): Snippet {
+	if (snip.clips.length === 0) return snip;
+	const top = Math.min(...snip.clips.map((c) => c.lane));
+	const bottom = Math.max(...snip.clips.map((c) => c.lane));
+	const by = Math.max(-top, Math.min(LANES - 1 - bottom, lane - top));
+	return by === 0 ? snip : { ...snip, clips: snip.clips.map((c) => ({ ...c, lane: c.lane + by })) };
+}
+
+// A group: clips kept under a name ("Doubles I like") with their arrangement, as the same
+// snippet a copy puts on the clipboard, so it can be put back the way a paste is.
+export type ClipGroup = { id: string; name: string; snippet: Snippet };
+export type GroupCreateResult = { group: ClipGroup; created: boolean };
+
+// What makes two snippets the same arrangement: the same files with the same grids, placed
+// and cut the same way, and the same tempo changes, whatever the ids and the order.
+// The project BPM it was copied from is left out.
+export function arrangementKey(snip: Snippet): string {
+	const tracks = new Map(snip.tracks.map((t) => [t.id, t]));
+	const clips = snip.clips
+		.map((c) => {
+			const t = tracks.get(c.trackId)!;
+			return JSON.stringify([t.sourcePath, t.bpm, t.downbeatSec ?? null, c.lane, c.startBeat, c.offsetBeat, c.lengthBeat, c.gain ?? null, c.fadeInBeat ?? 0, c.fadeOutBeat ?? 0, !!c.muted, !!c.lowCut]);
+		})
+		.sort();
+	const tempos = snip.tempos.map((t) => JSON.stringify([t.startBeat, t.lengthBeat, t.bpm, !!t.off])).sort();
+	return JSON.stringify([clips, tempos]);
+}
+
+// A group's name: its tracks' names in the order they first play, each once.
+export function groupName(snip: Snippet): string {
+	const names = new Map(snip.tracks.map((t) => [t.id, t.name]));
+	const out: string[] = [];
+	for (const c of [...snip.clips].sort((a, b) => a.startBeat - b.startBeat || a.lane - b.lane)) {
+		const n = names.get(c.trackId);
+		if (n && !out.includes(n)) out.push(n);
+	}
+	return out.join(" + ");
+}

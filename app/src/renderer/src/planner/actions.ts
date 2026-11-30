@@ -2,7 +2,7 @@
 
 import { emptyDoc, firstBarBeat, LANES, SAMPLE_RATE, trackBeats, type Clip, type ExportClip, type PlannerDoc, type PlannerTrack, type SetView, type TempoBlock } from "@shared/planner";
 import { fitFades } from "@shared/fades";
-import { parseSnippet, pasteSnippet, snippetOf } from "@shared/clipboard";
+import { groupName, moveToLane, parseSnippet, pasteSnippet, snippetOf, type ClipGroup, type Snippet } from "@shared/clipboard";
 import { blocksToPoints } from "@shared/tempo";
 import { stopEditPreview } from "./editPlayer";
 import { openTrackEditWith } from "./trackEdit";
@@ -313,11 +313,83 @@ export function copySelection(): string | null {
 	return snip ? JSON.stringify(snip) : null;
 }
 
+// How many clips are selected: two or more can be kept as a group.
+export function selectedClipCount(): number {
+	const s = store.get();
+	const ids = new Set(s.selection);
+	return s.doc.clips.filter((c) => ids.has(c.id)).length;
+}
+
+// Keeps the selected clips (and tempo changes) as a group, arranged as they are, in the same
+// form a copy takes. It is named after its tracks; the same arrangement is only kept once.
+export function groupSelection(): void {
+	if (selectedClipCount() < 2) return;
+	const snip = snippetOf(store.get().doc, store.get().selection);
+	if (!snip) return;
+	window.api.createGroup(snip, groupName(snip)).then(
+		(r) => {
+			if (r.created) keepGroup(r.group);
+			toast(r.created ? `Created group "${r.group.name}"` : `Group "${r.group.name}" already exists`, "info", r.group);
+		},
+		(e) => toast(`Could not make the group: ${errorText(e)}`),
+	);
+}
+
+// Renames a kept group from its toast, which then shows the new name.
+export function renameGroup(id: string, name: string): void {
+	window.api.renameGroup(id, name).then(
+		(g) => {
+			keepGroup(g);
+			if (store.get().toastGroup?.id === g.id) toast(`Renamed group to "${g.name}"`, "info", g);
+		},
+		(e) => toast(`Could not rename the group: ${errorText(e)}`),
+	);
+}
+
+// The kept groups, read for the sidebar.
+export function loadGroups(): void {
+	window.api.listGroups().then(
+		(groups) => store.set({ groups }),
+		(e) => toast(`Could not read the groups: ${errorText(e)}`),
+	);
+}
+
+// A group made or renamed, put into the sidebar's list (once it has been read).
+function keepGroup(g: ClipGroup): void {
+	const { groups } = store.get();
+	if (!groups) return;
+	store.set({ groups: groups.some((x) => x.id === g.id) ? groups.map((x) => (x.id === g.id ? g : x)) : [...groups, g] });
+}
+
+export function deleteGroup(id: string): void {
+	const { groups, toastGroup } = store.get();
+	if (groups) store.set({ groups: groups.filter((g) => g.id !== id) });
+	if (toastGroup?.id === id) store.set({ toast: null, toastGroup: null });
+	window.api.deleteGroup(id).catch((e) => {
+		toast(`Could not delete the group: ${errorText(e)}`);
+		loadGroups();
+	});
+}
+
 // Pastes clipboard text at the playhead when it is a copy made by this app (see
 // @shared/clipboard), and selects what was pasted. False for any other text.
 export function pasteText(text: string): boolean {
 	const snip = parseSnippet(text);
 	if (!snip) return false;
+	placeSnippet(snip);
+	return true;
+}
+
+// Puts a kept group into the set, as a paste of it would: at the playhead, or where it was
+// dropped, with its topmost clip on the lane it was dropped on.
+export function placeGroup(g: ClipGroup, drop?: { beat: number; lane: number }): void {
+	if (!drop) return placeSnippet(g.snippet);
+	const r = pasteSnippet(store.get().doc, moveToLane(g.snippet, drop.lane), drop.beat, newId);
+	store.commit(r.doc);
+	store.set({ selection: r.ids });
+}
+
+function placeSnippet(snip: Snippet): void {
 	const at = engine.positionBeat();
 	const r = pasteSnippet(store.get().doc, snip, at, newId);
 	store.commit(r.doc);
@@ -326,7 +398,6 @@ export function pasteText(text: string): boolean {
 	const s = store.get();
 	const x = at * s.pxPerBeat - s.scrollX;
 	if (x < 0 || x > s.viewportW - 80) store.set({ scrollX: clampScroll(at * s.pxPerBeat - s.viewportW / 4, s.pxPerBeat) });
-	return true;
 }
 
 export function splitAt(beat: number, onlyIds?: string[]): void {
@@ -603,7 +674,7 @@ function closeSet(): void {
 	forgetMedia();
 }
 
-// `askName`: the top bar opens on the name, ready to type (the New set button and Cmd+N).
+// `askName`: the top bar opens on the name, ready to type (the New set button and File > New Set).
 // `bpm`: the tempo to start at instead of the default.
 // Remembers which set is open, so the next launch opens it again (null: the list of sets).
 function rememberOpenSet(id: string | null): void {

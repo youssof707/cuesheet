@@ -827,4 +827,126 @@ describe("copy and paste", () => {
 			await setClipboard(kept);
 		}
 	});
+
+	it("groups two or more selected clips, arranged as they are, once per arrangement", async () => {
+		const a = path.join(h.workDir, "a.wav");
+		const b = path.join(h.workDir, "b.wav");
+		await newSet();
+		await h.page.evaluate(
+			([fa, fb]) => {
+				const p = (window as any).planner;
+				p.store.commit({
+					...p.store.get().doc,
+					tracks: [
+						{ id: "ta", sourcePath: fa, name: "a", bpm: 128, durationSec: 60 },
+						{ id: "tb", sourcePath: fb, name: "b", bpm: 100, durationSec: 60 },
+					],
+					clips: [
+						{ id: "c1", trackId: "ta", lane: 0, startBeat: 8, offsetBeat: 0, lengthBeat: 16 },
+						{ id: "c2", trackId: "tb", lane: 1, startBeat: 16, offsetBeat: 4, lengthBeat: 16 },
+					],
+					tempos: [],
+				});
+				p.store.set({ selection: ["c1"] });
+			},
+			[a, b] as const,
+		);
+		const toast = h.page.getByTestId("toast");
+		const clip = (id: string) => h.page.locator(`[data-clip-id="${id}"]`);
+		// one clip selected: no Group in its menu
+		await clip("c1").click({ button: "right", position: { x: 20, y: 30 } });
+		await h.page.getByTestId("clip-menu").waitFor();
+		expect(await h.page.getByTestId("menu-group").count()).toBe(0);
+		await h.page.keyboard.press("Escape");
+
+		// two selected: the menu keeps them as a group, named after the tracks
+		await h.page.evaluate(() => (window as any).planner.store.set({ selection: ["c1", "c2"], menu: null }));
+		await clip("c2").click({ button: "right", position: { x: 20, y: 30 } });
+		await h.page.getByTestId("menu-group").click();
+		const toastText = h.page.getByTestId("toast-text");
+		await expect(toastText).toHaveText('Created group "a + b"');
+		expect(await toast.getAttribute("class")).toContain("info");
+		await shot(h.page, "14-group-created");
+		const groups: any[] = await h.page.evaluate(() => (window as any).api.listGroups());
+		expect(groups.length).toBe(1);
+		expect(groups[0].snippet.format).toBe("dj-set-planner/clips");
+		expect(groups[0].snippet.clips.map((c: any) => [c.lane, c.startBeat, c.offsetBeat])).toEqual([[0, 0, 0], [1, 8, 4]]);
+
+		// ⌘G on the same arrangement keeps nothing new
+		await h.page.keyboard.press("Meta+g");
+		await expect(toastText).toHaveText('Group "a + b" already exists');
+		expect((await h.page.evaluate(() => (window as any).api.listGroups())).length).toBe(1);
+
+		// Rename in the toast turns it into the name field; Enter keeps the new name
+		await h.page.getByTestId("group-rename").click();
+		const input = h.page.getByTestId("group-rename-input");
+		await expect(input).toHaveValue("a + b");
+		await input.fill("Doubles I like");
+		await shot(h.page, "15-group-rename");
+		await input.press("Enter");
+		await expect(toastText).toHaveText('Renamed group to "Doubles I like"');
+		const renamed: any[] = await h.page.evaluate(() => (window as any).api.listGroups());
+		expect(renamed.map((g) => g.name)).toEqual(["Doubles I like"]);
+
+		// Escape leaves the name as it was
+		await h.page.getByTestId("group-rename").click();
+		await input.fill("Something else");
+		await input.press("Escape");
+		await expect(toastText).toHaveText('Renamed group to "Doubles I like"');
+		expect((await h.page.evaluate(() => (window as any).api.listGroups()))[0].name).toBe("Doubles I like");
+		await toast.click();
+
+		// the sidebar's Groups tab lists it; a click adds it at the playhead
+		if (!(await h.page.getByTestId("library").isVisible())) await h.page.getByTestId("library-toggle").click();
+		await h.page.getByTestId("sidebar-tab-groups").click();
+		const row = h.page.getByTestId("group-row");
+		await expect(row).toHaveCount(1);
+		await expect(row.locator(".group-name")).toHaveText("Doubles I like");
+		await expect(row.locator(".group-count")).toHaveText("2 clips");
+		const before = (await clips()).length;
+		await h.page.getByTestId("group-place").click();
+		await expect.poll(async () => (await clips()).length).toBe(before + 2);
+		await shot(h.page, "16-groups-tab");
+		// dragged onto the lanes: it lands at the drop beat, its top clip on the drop lane
+		await state(h.page, "s => { window.planner.store.set({ pxPerBeat: 4, scrollX: 0 }); return 0; }");
+		const lanes = (await h.page.getByTestId("lanes").boundingBox())!;
+		const lane2 = (await h.page.getByTestId("lane-2").boundingBox())!;
+		const place = (await h.page.getByTestId("group-place").boundingBox())!;
+		const dropAt = { x: lanes.x + 64 * 4, y: lane2.y + lane2.height / 2 };
+		const dragGroup = async (): Promise<void> => {
+			await h.page.mouse.move(place.x + 20, place.y + place.height / 2);
+			await h.page.mouse.down();
+			await h.page.mouse.move(dropAt.x, dropAt.y, { steps: 8 });
+		};
+		// escape cancels the drag
+		await dragGroup();
+		await expect(h.page.getByTestId("group-ghost")).toBeVisible();
+		await h.page.keyboard.press("Escape");
+		await h.page.mouse.up();
+		await expect(h.page.getByTestId("group-ghost")).toHaveCount(0);
+		expect((await clips()).length).toBe(before + 2);
+		// dropped
+		await dragGroup();
+		await shot(h.page, "16b-group-drag");
+		await h.page.mouse.up();
+		await expect.poll(async () => (await clips()).length).toBe(before + 4);
+		const dropped = (await clips()).slice(-2);
+		expect(dropped.map((c: any) => [c.lane, c.startBeat])).toEqual([
+			[2, 64],
+			[3, 72],
+		]);
+		expect(await state<string[]>(h.page, "s => s.selection")).toEqual(dropped.map((c: any) => c.id));
+		// renamed and deleted from the list
+		await row.hover();
+		await h.page.getByTestId("group-rename-row").click();
+		await h.page.getByTestId("group-row-rename").fill("Kept");
+		await h.page.getByTestId("group-row-rename").press("Enter");
+		await expect(row.locator(".group-name")).toHaveText("Kept");
+		await row.hover();
+		await h.page.getByTestId("group-delete").click(); // arms the confirm
+		await h.page.getByTestId("group-delete").click();
+		await expect(h.page.getByTestId("groups-empty")).toBeVisible();
+		expect(await h.page.evaluate(() => (window as any).api.listGroups())).toEqual([]);
+		await h.page.getByTestId("sidebar-tab-library").click();
+	});
 });

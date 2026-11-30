@@ -8,6 +8,7 @@ import { hueVars, keyHue } from "./Timeline";
 import { setTrackKeys } from "./trackKeys";
 import { NO_FILTER, store, useStore, type LibraryFilter, type LibrarySort } from "./store";
 import { TagModal } from "./TagModal";
+import { Groups } from "./Groups";
 import { plain } from "./text";
 import { VersionChip } from "../VersionChip";
 
@@ -623,6 +624,11 @@ export function Library() {
 	// Tags being put on or taken off tracks in tag editor mode, shown before Rekordbox has them.
 	const [ops, setOps] = useState<{ track: string; id: string; add: boolean }[]>([]);
 	const starred = useStore((s) => s.starred);
+	const tab = useStore((s) => s.sidebarTab);
+	// So does switching to the Groups tab, which hides the tracks.
+	useEffect(() => {
+		if (tab !== "library") stopLibraryPreview();
+	}, [tab]);
 	const [width, setWidth] = useState(savedWidth);
 	const [menu, setMenu] = useState<{ x: number; y: number; track: RekordboxTrack } | null>(null);
 	const [tagging, setTagging] = useState<RekordboxTrack | null>(null);
@@ -761,7 +767,7 @@ export function Library() {
 		return starred.flatMap((p) => byPath.get(p) ?? []);
 	}, [library, starred]);
 
-	const ready = !!library;
+	const ready = !!library && tab === "library";
 	useLayoutEffect(() => {
 		const el = list.current;
 		if (!el) return;
@@ -779,7 +785,7 @@ export function Library() {
 		const top = at < 0 ? 0 : Math.max(0, Math.min(at * ROW - (view - ROW) / 2, shown.length * ROW - view));
 		if (el) el.scrollTop = top;
 		setScrollTop(el ? el.scrollTop : top);
-	}, [query, playlist, sort, filter]);
+	}, [query, playlist, sort, filter, tab]);
 
 	const first = Math.max(0, Math.floor(scrollTop / ROW) - SPARE);
 	const last = Math.min(shown.length, Math.ceil((scrollTop + height) / ROW) + SPARE);
@@ -789,7 +795,16 @@ export function Library() {
 
 	return (
 		<aside className="library" data-testid="library" style={{ width }}>
-			{failed ? (
+			<div className="sidebar-tabs" role="tablist">
+				{(["library", "groups"] as const).map((t) => (
+					<button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} data-testid={`sidebar-tab-${t}`} onClick={() => store.set({ sidebarTab: t })}>
+						{t === "library" ? "Library" : "Groups"}
+					</button>
+				))}
+			</div>
+			{tab === "groups" ? (
+				<Groups />
+			) : failed ? (
 				<p className="muted" data-testid="library-failed">
 					The Rekordbox library could not be read
 				</p>

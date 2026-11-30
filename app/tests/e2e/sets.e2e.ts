@@ -139,10 +139,14 @@ describe("sets kept by the app", () => {
 		expect(await state(h.page, "s => s.setId")).toBe(id);
 	});
 
-	it("Cmd+O goes to the list and Cmd+N starts a set from anywhere", async () => {
+	it("Cmd+O goes to the list, Cmd+N does nothing, and an untouched new set is not kept", async () => {
 		await h.page.keyboard.press("Meta+o");
 		await h.page.getByTestId("home").waitFor();
+		// Cmd+N is not a shortcut: the list stays
 		await h.page.keyboard.press("Meta+n");
+		expect(await h.page.getByTestId("set-name-input").count()).toBe(0);
+		await h.page.getByTestId("home").waitFor();
+		await h.page.getByTestId("new-set").click();
 		await h.page.getByTestId("set-name-input").waitFor();
 		await h.page.keyboard.press("Escape");
 		await h.page.getByTestId("topbar").waitFor();

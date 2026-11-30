@@ -194,6 +194,22 @@ button.switch-track.on {
 button.switch-track.on .switch-knob {
 	transform: translateX(16px);
 }
+/* the sidebar's show/hide icon: its left pane fills in while the sidebar is open */
+.topbar button.sidebar-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+}
+.topbar button.sidebar-toggle.on {
+	background: transparent;
+	color: var(--text);
+}
+.topbar button.sidebar-toggle:hover {
+	background: var(--panel-2);
+}
 .topbar button.back {
 	font-size: 26px;
 	line-height: 1;
@@ -907,6 +923,106 @@ button.edit-name:hover {
 .library > .library-resize:active {
 	background: linear-gradient(to right, transparent 3px, var(--line-strong) 3px, var(--line-strong) 5px, transparent 5px);
 }
+/* the sidebar's tabs: Library and Groups, plain text with a line under the open one */
+.sidebar-tabs {
+	flex: none;
+	display: flex;
+	gap: 18px;
+	margin-bottom: 10px;
+	border-bottom: 1px solid var(--line);
+}
+.sidebar-tabs button {
+	padding: 2px 2px 8px;
+	margin-bottom: -1px;
+	border-radius: 0;
+	background: transparent;
+	color: var(--muted);
+	font-weight: 500;
+	border-bottom: 2px solid transparent;
+}
+.sidebar-tabs button:hover {
+	color: var(--text);
+}
+.sidebar-tabs button.on {
+	color: var(--text);
+	border-bottom-color: var(--accent);
+}
+/* the kept groups: a click adds one at the playhead; rename and delete show on hover */
+.library > .groups-list {
+	flex: 1;
+	min-height: 0;
+	margin: 0;
+	overflow-y: auto;
+}
+.group-row {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0 8px 0 4px;
+}
+.group-row:hover {
+	background: var(--panel-2);
+}
+.group-row input.name-edit {
+	flex: 1;
+	min-width: 0;
+	margin: 3px 0 3px 8px;
+}
+button.group-place {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 8px 8px 8px 12px;
+	background: transparent;
+	text-align: left;
+}
+.group-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.group-count {
+	flex: none;
+	margin-left: auto;
+	color: var(--muted);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+button.group-icon {
+	flex: none;
+	display: flex;
+	padding: 6px;
+	background: transparent;
+	color: var(--muted);
+	visibility: hidden;
+}
+.group-row:hover button.group-icon,
+button.group-icon:focus-visible,
+button.group-icon.confirming {
+	visibility: visible;
+}
+/* armed delete: the × becomes a small red "Delete?" word, no fill */
+button.group-icon.confirming {
+	padding: 6px 4px;
+	background: transparent;
+	color: var(--danger);
+}
+button.group-icon.confirming:hover {
+	background: transparent;
+	color: var(--danger);
+}
+.confirm-pill {
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+button.group-icon:hover {
+	color: var(--text);
+	background: var(--line-strong);
+}
 .library h2 {
 	margin: 0;
 	font-size: 11px;
@@ -1395,6 +1511,17 @@ button.edit-name:hover {
 	top: 0;
 	z-index: 1000;
 	pointer-events: none;
+}
+/* a group being dragged out of the sidebar: its row, as a small pill */
+.group-ghost {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 4px 10px;
+	border-radius: 4px;
+	background: var(--panel-2);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+	white-space: nowrap;
 }
 .library-names {
 	flex: 1;
@@ -2280,6 +2407,28 @@ button.library-ghost-tag:hover > .library-tag-x {
 	z-index: 70;
 }
 
+/* A plain note, not an error: "Created group …". */
+.toast.info {
+	background: var(--panel-2);
+	border-color: var(--line-strong);
+}
+/* "Rename" on a group's toast, and the name field it turns the message into. */
+.toast:has(> button),
+.toast:has(> input) {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding-top: 6px;
+	padding-bottom: 6px;
+}
+.toast > button.ghost {
+	padding: 4px 8px;
+	margin-right: -8px;
+}
+.toast > button.ghost:hover {
+	background: var(--line-strong);
+}
+
 /* "Press A to H": a hot cue waiting for its letter. */
 .toast.cue-wait {
 	background: var(--panel-2);
@@ -2300,12 +2449,11 @@ button.library-ghost-tag:hover > .library-tag-x {
 	opacity: 0.6;
 	user-select: none;
 }
-/* at the foot of the library, under its list instead of over it */
+/* at the foot of the library, under its list instead of over it; pinned to the bottom even when the tab's content is short */
 .library > .library-foot {
 	flex: none;
-	margin: 0;
+	margin: auto 0 0;
 	padding: 6px 14px 8px;
-	border-top: 1px solid var(--line);
 }
 .library-foot .version-chip {
 	position: static;
