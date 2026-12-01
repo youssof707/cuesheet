@@ -106,8 +106,8 @@ export type State = {
 	toast: string | null;
 	toastTone: "error" | "info"; // an error is red; info is a plain note
 	toastGroup: { id: string; name: string } | null; // a group the toast is about: it offers a rename
-	libraryOpen: boolean; // the sidebar: the library, or the kept groups
-	sidebarTab: "library" | "groups";
+	libraryOpen: boolean; // the sidebar: the library, the library tracks in the open set, or the kept groups
+	sidebarTab: "library" | "set" | "groups";
 	groups: ClipGroup[] | null; // the kept groups of clips; null until read
 	libraryPlaylist: string | null; // the Rekordbox playlist the library shows; null for all tracks
 	librarySort: LibrarySort;
