@@ -96,7 +96,6 @@ export type State = {
 	askName: boolean; // a set just made from the UI: the top bar asks for its name
 	pendingDelete: SetInfo | null;
 	pendingDuplicate: SetInfo | null;
-	storageOpen: boolean; // the list of sets' storage dialog
 	setGen: number; // bumps whenever a different set is loaded
 	importQueue: ImportItem[];
 	lastPlacedEnd: number;
@@ -163,7 +162,6 @@ let state: State = {
 	askName: false,
 	pendingDelete: null,
 	pendingDuplicate: null,
-	storageOpen: false,
 	setGen: 0,
 	importQueue: [],
 	lastPlacedEnd: 0,

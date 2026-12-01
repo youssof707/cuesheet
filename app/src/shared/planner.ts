@@ -171,10 +171,6 @@ export type SetFile = { id: string; name: string; createdAt: number; updatedAt: 
 export type PlaylistStatus = { linked: RekordboxPlaylist | null; playlists: (RekordboxPlaylist & { takenBy?: string })[]; tracks: number; missing: string[]; synced: boolean; canWrite: boolean };
 export type SetInfo = { id: string; name: string; updatedAt: number; tracks: number; lengthSec: number };
 
-// What the app keeps on disk, in bytes. Rendered audio is grouped by the source file it was
-// made from; each group lists the sets whose tracks use that source (none: no set does).
-export type StorageUse = { total: number; cache: number; sources: { bytes: number; sets: string[] }[] };
-
 export function stretchKey(r: StretchRequest): string {
 	return `${r.sourcePath}|${r.bpm}|${r.projectBpm}`;
 }

@@ -25,7 +25,7 @@ function isTyping(): boolean {
 
 function modalOpen(): boolean {
 	const s = store.get();
-	return updateModalOpen() || s.importQueue.length > 0 || s.trackBpmEdit !== null || s.pendingProjectBpm !== null || s.pendingDelete !== null || s.pendingDuplicate !== null || s.storageOpen || s.editReplace !== null || s.exportUi !== null || s.cueWait !== null;
+	return updateModalOpen() || s.importQueue.length > 0 || s.trackBpmEdit !== null || s.pendingProjectBpm !== null || s.pendingDelete !== null || s.pendingDuplicate !== null || s.editReplace !== null || s.exportUi !== null || s.cueWait !== null;
 }
 
 function menuAction(action: string): void {
