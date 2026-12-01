@@ -433,7 +433,7 @@ function EditTag({ tag, testId, onOpen, onRemove }: { tag: RowTag; testId: strin
 	);
 }
 
-function TrackRow({ track: t, tags, ghosts, editing, no, top, previewing, starred, selected, numbered, onSelect, onMenu, onTag, onQuickTag }: { track: RekordboxTrack; tags: RowTag[]; ghosts: QuickTag[]; editing: boolean; no: number; top?: number; previewing: boolean; starred: boolean; selected: boolean; numbered: boolean; onSelect: () => void; onMenu: (t: RekordboxTrack, x: number, y: number) => void; onTag: (t: RekordboxTrack) => void; onQuickTag: (t: RekordboxTrack, id: string, add: boolean) => void }) {
+function TrackRow({ track: t, tags, ghosts, editing, no, top, previewing, starred, selected, numbered, used, onSelect, onMenu, onTag, onQuickTag }: { track: RekordboxTrack; tags: RowTag[]; ghosts: QuickTag[]; editing: boolean; no: number; top?: number; previewing: boolean; starred: boolean; selected: boolean; numbered: boolean; used: boolean; onSelect: () => void; onMenu: (t: RekordboxTrack, x: number, y: number) => void; onTag: (t: RekordboxTrack) => void; onQuickTag: (t: RekordboxTrack, id: string, add: boolean) => void }) {
 	const n = names(t);
 	return (
 		<div
@@ -482,6 +482,7 @@ function TrackRow({ track: t, tags, ghosts, editing, no, top, previewing, starre
 					<div className="library-title">{n.title}</div>
 				</div>
 				<div className="library-sub">
+					{used && <span className="library-used" data-testid="library-used" role="img" aria-label="In this set" />}
 					<div className={n.artist ? "library-artist" : "library-artist none"}>{n.artist || "Unknown artist"}</div>
 					{/* after the artist, its tags, or a plus on hover where there are none: either opens the
 					    tag editor. In tag editor mode the picked tags follow, always in the same place: solid
@@ -732,6 +733,11 @@ export function Library() {
 		}
 		return out;
 	}, [library, playlist, inSet, clips, setTracks]);
+	// The files of the tracks that have a clip on the timeline, to mark their rows.
+	const usedPaths = useMemo(() => {
+		const pathOf = new Map(setTracks.map((t) => [t.id, t.sourcePath]));
+		return new Set(clips.flatMap((c) => pathOf.get(c.trackId) ?? []));
+	}, [clips, setTracks]);
 	// The picked tags of tag editor mode, in the order the tags are listed; none while it is off.
 	const quick = useMemo(() => (tagMode && library?.canTag !== false ? (library?.tags ?? []).filter((t) => quickTags.includes(t.id)) : []), [library, tagMode, quickTags]);
 	// A track's tags as they are about to be: with the ones being written put on or taken off.
@@ -908,7 +914,7 @@ export function Library() {
 						) : (
 							<div style={{ height: shown.length * ROW }}>
 								{shown.slice(first, last).map(({ track: t, no }, i) => (
-									<TrackRow key={no} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={no} top={(first + i) * ROW} previewing={previewing === t.path} starred={starred.includes(t.path)} selected={no === selected} numbered={!!playlist || inSet} onSelect={() => select(no)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
+									<TrackRow key={no} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={no} top={(first + i) * ROW} previewing={previewing === t.path} starred={starred.includes(t.path)} selected={no === selected} numbered={!!playlist || inSet} used={!inSet && usedPaths.has(t.path)} onSelect={() => select(no)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
 								))}
 							</div>
 						)}
@@ -924,7 +930,7 @@ export function Library() {
 							</h2>
 							<div className="library-starred-list">
 								{starredTracks.map((t, i) => (
-									<TrackRow key={t.path} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={i + 1} previewing={previewing === t.path} starred selected={false} numbered={false} onSelect={() => selectTrack(t)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
+									<TrackRow key={t.path} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={i + 1} previewing={previewing === t.path} starred selected={false} numbered={false} used={usedPaths.has(t.path)} onSelect={() => selectTrack(t)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
 								))}
 							</div>
 						</section>
