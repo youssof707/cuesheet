@@ -1668,16 +1668,6 @@ button.group-icon:hover {
 	min-width: 0;
 	height: 14px;
 }
-/* a dot out in the row's left margin, under the number, on a track the open set uses; it takes
-   no room from the artist */
-.library-used {
-	flex: none;
-	width: 5px;
-	height: 5px;
-	margin: 0 3px 0 -14px;
-	border-radius: 50%;
-	background: var(--accent);
-}
 .library-sub > .library-artist {
 	flex: 0 1 auto;
 	min-width: 30px;
