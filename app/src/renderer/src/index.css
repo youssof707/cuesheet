@@ -1162,7 +1162,6 @@ button.group-icon:hover {
 }
 /* search, then the sort order and its direction, on one line */
 .library-tools {
-	position: relative;
 	display: flex;
 	gap: 6px;
 	margin-bottom: 8px;
