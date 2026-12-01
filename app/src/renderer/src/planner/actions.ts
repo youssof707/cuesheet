@@ -813,7 +813,7 @@ export async function runExport(keyLock: boolean, outPath?: string): Promise<voi
 	const base = (s.setName ?? "Untitled set").replace(/[/:]/g, "-");
 	const target = outPath ?? (await window.api.chooseExport(`${base}.wav`));
 	if (!target) return;
-	store.set({ exportUi: { phase: "running", stage: "Mixing", pct: 0 } });
+	store.set({ exportUi: { phase: "running", stage: "Reading audio", pct: 0 } });
 	try {
 		const result = await window.api.exportSet({ outPath: target, projectBpm: doc.bpm, clips, points: tempoPoints(doc), keyLock });
 		store.set({ exportUi: { phase: "done", result } });

@@ -4,6 +4,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { audioStart, primingOf, readTrailer, trailer, TRAILER_BYTES, type AacGap } from "../../shared/aac";
 import { fadeGain } from "../../shared/fades";
 import { JOIN_FADE_SEC, LOW_CUT_EDGE_SEC, LOW_CUT_END_HZ, LOW_CUT_HZ, LOW_CUT_QS, PEAK_BUCKET, RAMP_PAD_FRAMES, SAMPLE_RATE, type ExportClip } from "../../shared/planner";
 import { TempoMap, isFlat, type Pt } from "../../shared/tempo";
@@ -362,41 +363,6 @@ export async function stretchFile(inPath: string, outPath: string, fromBpm: numb
 	await run(RUBBERBAND, ["--tempo", `${fromBpm}:${toBpm}`, "--ignore-clipping", inPath, outPath], percentFeed(onProgress));
 }
 
-// Writes a float WAV as integer PCM, for the cache of whole tracks, where float wastes room:
-// 16-bit when every sample already lies on the 16-bit grid (a 16-bit source decoded as it
-// is), so nothing changes; otherwise 24-bit, rounded, which is far below anything audible.
-// Audio that goes past full scale (or is not a number) is copied as it is, so nothing clips.
-export function compactWav(inPath: string, outPath: string): void {
-	const r = new WavReader(inPath);
-	try {
-		const chunk = SAMPLE_RATE * 2;
-		const buf = new Float32Array(chunk * 2);
-		let on16 = true;
-		for (let pos = 0; pos < r.frames; pos += chunk) {
-			const n = r.read(pos, chunk, buf);
-			for (let i = 0; i < n * 2; i++) {
-				const v = buf[i];
-				if (!(v >= -1 && v <= 1)) {
-					fs.copyFileSync(inPath, outPath, fs.constants.COPYFILE_FICLONE);
-					return;
-				}
-				if (on16) {
-					const s = v * 32768;
-					if (s !== Math.round(s) || s > 32767) on16 = false;
-				}
-			}
-		}
-		const w = new WavWriter(outPath, r.info.sampleRate, on16 ? "pcm16" : "pcm24");
-		try {
-			for (let pos = 0; pos < r.frames; pos += chunk) w.write(buf, r.read(pos, chunk, buf));
-		} finally {
-			w.close();
-		}
-	} finally {
-		r.close();
-	}
-}
-
 // Rubber Band's pitch shifting along a frequency map (which runs in its real-time mode)
 // delays the audio a little, in step with how far the pitch is being moved: shifting down
 // by the factor 1/s puts everything about 2150 * (s - 1) frames late, and shifting up puts
@@ -528,8 +494,18 @@ export type ExportJob = { outPath: string; projectBpm: number; clips: ExportClip
 export async function exportSet(job: ExportJob, onProgress: (stage: string, pct: number) => void): Promise<{ seconds: number; gainDb: number }> {
 	const dir = await fs.promises.mkdtemp(path.join(job.tmpDir, "export-"));
 	try {
+		// The cache keeps AAC; the mix reads WAV, so the files it needs are decoded first.
+		const files = [...new Set(job.clips.map((c) => c.cachePath))].filter((f) => !isWav(f));
+		const wavs = new Map<string, string>();
+		for (const [i, f] of files.entries()) {
+			const wav = path.join(dir, `clip-${i}.wav`);
+			await decodeCache(f, wav);
+			wavs.set(f, wav);
+			onProgress("Reading audio", (i + 1) / files.length);
+		}
+		const clips = job.clips.map((c) => ({ ...c, cachePath: wavs.get(c.cachePath) ?? c.cachePath }));
 		const mix = path.join(dir, "mix.wav");
-		const { frames } = mixClips(job.clips, mix, (p) => onProgress("Mixing", p));
+		const { frames } = mixClips(clips, mix, (p) => onProgress("Mixing", p));
 		if (frames === 0) throw new Error("There is nothing on the timeline to export");
 		let staged = mix;
 		if (!isFlat(job.points, job.projectBpm)) {
@@ -544,6 +520,94 @@ export async function exportSet(job: ExportJob, onProgress: (stage: string, pct:
 		return { seconds: fin.frames / SAMPLE_RATE, gainDb: 20 * Math.log10(fin.gain) };
 	} finally {
 		await fs.promises.rm(dir, { recursive: true, force: true });
+	}
+}
+
+// The cache's audio format: AAC at 256 kbps, about a tenth of the size of the WAV it is made
+// from and no different to the ear for previewing. The encoder's priming and the exact length
+// of `inPath` are then added at the end of the file (see shared/aac.ts).
+export async function encodeAac(inPath: string, outPath: string): Promise<void> {
+	const r = new WavReader(inPath);
+	const frames = r.frames;
+	r.close();
+	await run("/usr/bin/afconvert", ["-f", "m4af", "-d", "aac", "-b", "256000", "-q", "127", inPath, outPath]);
+	const priming = primingOf(readMoov(outPath), SAMPLE_RATE);
+	await fs.promises.appendFile(outPath, trailer({ priming, frames }));
+}
+
+// A cache file back to a 44.1 kHz stereo float WAV holding exactly the audio it was made from:
+// the encoder's priming and padding are taken off whether or not the decoder did. Returns
+// its length in frames.
+export async function decodeCache(inPath: string, outPath: string): Promise<number> {
+	const gap = cacheGap(inPath);
+	const raw = `${outPath}.raw.wav`;
+	try {
+		await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", `LEF32@${SAMPLE_RATE}`, "-c", "2", inPath, raw]);
+		const r = new WavReader(raw);
+		const got = r.frames;
+		r.close();
+		const start = audioStart(got, gap);
+		if (start === 0 && got === gap.frames) await fs.promises.rename(raw, outPath);
+		else copyFrames(raw, outPath, start, start + gap.frames);
+		return gap.frames;
+	} finally {
+		await fs.promises.rm(raw, { force: true });
+	}
+}
+
+export function isWav(file: string): boolean {
+	const fd = fs.openSync(file, "r");
+	try {
+		const head = Buffer.alloc(12);
+		return fs.readSync(fd, head, 0, 12, 0) === 12 && head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WAVE";
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+// The priming and length of a cache file, from the few bytes at its end.
+export function cacheGap(file: string): AacGap {
+	const fd = fs.openSync(file, "r");
+	try {
+		const size = fs.fstatSync(fd).size;
+		const tail = Buffer.alloc(TRAILER_BYTES);
+		const gap = size >= TRAILER_BYTES && fs.readSync(fd, tail, 0, TRAILER_BYTES, size - TRAILER_BYTES) === TRAILER_BYTES ? readTrailer(tail) : null;
+		if (!gap) throw new Error("Not a cache file");
+		return gap;
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+// The body of an MP4 file's moov box. Every top-level box must end inside the file and none
+// may run "to the end of the file", so that a box added at the end stands on its own.
+function readMoov(file: string): Buffer {
+	const fd = fs.openSync(file, "r");
+	try {
+		const size = fs.fstatSync(fd).size;
+		const head = Buffer.alloc(16);
+		let moov: Buffer | null = null;
+		let pos = 0;
+		while (pos + 8 <= size) {
+			fs.readSync(fd, head, 0, 16, pos);
+			let len = head.readUInt32BE(0);
+			const type = head.toString("latin1", 4, 8);
+			let body = pos + 8;
+			if (len === 1) {
+				len = Number(head.readBigUInt64BE(8));
+				body = pos + 16;
+			}
+			if (len < body - pos || pos + len > size) break;
+			if (type === "moov") {
+				moov = Buffer.alloc(pos + len - body);
+				fs.readSync(fd, moov, 0, moov.length, body);
+			}
+			pos += len;
+		}
+		if (!moov || pos !== size) throw new Error("The encoder wrote an unexpected file");
+		return moov;
+	} finally {
+		fs.closeSync(fd);
 	}
 }
 

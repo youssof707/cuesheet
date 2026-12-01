@@ -9,7 +9,8 @@ import { Readable } from "node:stream";
 import { Worker } from "node:worker_threads";
 import { PEAKS_EXT, rampKey, SAMPLE_RATE, stretchKey, type RampRequest, type EditExportRequest, type EditExportResult, type ExportRequest, type ExportResult, type Cue, type CueChange, type CueInfo, type CueRow, HOT_CUES, type PlannerDoc, type ProbeResult, type RekordboxGrid, type RekordboxLibrary, type RekordboxPlaylist, type PlaylistStatus, type TagChange, type TagChangeResult, type SetFile, type SetInfo, type SetView, type StorageUse, type StretchRequest, type StretchResult } from "../shared/planner";
 import { normalizeDoc, renderingsFor, tempoMapOf } from "../shared/renderings";
-import { afconvertToWav } from "./audio/dsp";
+import { CACHE_EXT } from "../shared/aac";
+import { afconvertToWav, cacheGap } from "./audio/dsp";
 import { readGridTag, type SpliceResult } from "./audio/splice";
 import { parseWavHeader, plainPcmFrames } from "./audio/wav";
 import type { Task } from "./audio/worker";
@@ -877,12 +878,12 @@ function removeParts(cachePath: string): void {
 // Cache files are named by the audio they hold, never by the set that asked for them: the
 // same track at the same tempo is one file however many sets use it.
 function stretchFile(hash: string, req: StretchRequest): string {
-	return `${hash}-${req.bpm}-${req.projectBpm}.wav`;
+	return `${hash}-${req.bpm}-${req.projectBpm}${CACHE_EXT}`;
 }
 
 function rampFile(hash: string, req: RampRequest): string {
 	const id = createHash("sha1").update(`${req.bpm}|${req.fromBeat}|${req.lengthBeat}|${req.bpmA}|${req.bpmB}`).digest("hex").slice(0, 16);
-	return `ramp-${hash}-${id}.wav`;
+	return `ramp-${hash}-${id}${CACHE_EXT}`;
 }
 
 function cachePathFor(req: StretchRequest): string {
@@ -892,7 +893,7 @@ function cachePathFor(req: StretchRequest): string {
 function cached(cachePath: string): StretchResult | null {
 	if (!fs.existsSync(cachePath)) return null;
 	try {
-		const frames = wavFrames(cachePath);
+		const { frames } = cacheGap(cachePath);
 		const now = new Date();
 		fs.utimesSync(cachePath, now, now); // mark as recently used for cache clean-up
 		return { cachePath, frames };
@@ -1169,7 +1170,7 @@ function syncHash(sourcePath: string): string | undefined {
 	}
 }
 
-// Waveform files of the versions before PEAKS_EXT (".peaks3"), next to a cached .wav.
+// Waveform files of the versions before PEAKS_EXT (".peaks3"), next to a cached file.
 const OLD_PEAKS = /\.wav\.peaks[12]?$/;
 
 function pruneCache(atLaunch = false): void {
@@ -1202,8 +1203,14 @@ function pruneCache(atLaunch = false): void {
 		};
 		let left: { name: string; full: string; size: number; used: number }[] = [];
 		for (const name of names) {
-			if (!name.endsWith(".wav") || name.includes(".part.")) continue;
+			if (name.includes(".part.")) continue;
 			const full = path.join(cacheDir, name);
+			// Cache files from before the cache kept AAC: made again when next asked for.
+			if (name.endsWith(".wav")) {
+				remove(full);
+				continue;
+			}
+			if (!name.endsWith(CACHE_EXT)) continue;
 			const st = fs.statSync(full, { throwIfNoEntry: false });
 			if (!st) continue;
 			if (!keep.has(name) && now - st.mtimeMs > UNUSED_MS) remove(full);
@@ -1451,7 +1458,7 @@ function freeSets(ids: unknown, unused: unknown): void {
 			const sets = users.get(hash) ?? [];
 			if (sets.length ? !sets.every((id) => chosen.has(id)) : unused !== true) continue;
 			for (const { name } of files) {
-				const audio = name.slice(0, name.indexOf(".wav") + 4);
+				const audio = name.endsWith(PEAKS_EXT) ? name.slice(0, -PEAKS_EXT.length) : name;
 				if (busy.has(audio)) continue;
 				fs.rmSync(path.join(cacheDir, name), { force: true });
 				removed.add(path.join(cacheDir, audio));

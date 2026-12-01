@@ -2,7 +2,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import fs from "node:fs";
 import { addTracks, backupDatabase, changeCues, changeTags, createPlaylist, fillPlaylist, matchTrack, readCues, readLibrary, scanLibrary, type CueChangeJob, type LibraryEntry, type NewTrack } from "../rekordbox";
-import { compactWav, computePeaks, exportSet, killChildren, renderRamp, stretchFile, type ExportJob, type RampJob } from "./dsp";
+import { computePeaks, decodeCache, encodeAac, exportSet, isWav, killChildren, renderRamp, stretchFile, type ExportJob, type RampJob } from "./dsp";
 import { exportEdit, type EditExportJob } from "./splice";
 import { WavReader } from "./wav";
 import type { TagChange } from "../../shared/planner";
@@ -26,20 +26,18 @@ async function main(): Promise<unknown> {
 	const task = workerData as Task;
 	if (task.type === "prepare") {
 		const { decodedPath, outPath, peaksPath, fromBpm, toBpm } = task.job;
-		const tmp = `${outPath}.${process.pid}.${Date.now()}.part.wav`;
-		// Rubber Band writes float; the cache keeps integer PCM (see compactWav).
+		const tmp = `${outPath}.${process.pid}.${Date.now()}.part.m4a`;
+		// Rubber Band writes a float WAV; the waveform comes from that, the cache keeps AAC.
 		const float = `${tmp}.float.wav`;
 		try {
-			if (Math.abs(fromBpm - toBpm) < 1e-9) compactWav(decodedPath, tmp);
-			else {
-				await stretchFile(decodedPath, float, fromBpm, toBpm, (p) => post({ progress: { pct: p * 0.95 } }));
-				compactWav(float, tmp);
-				await fs.promises.rm(float, { force: true });
-			}
-			const peaks = computePeaks(tmp);
-			const r = new WavReader(tmp);
+			const same = Math.abs(fromBpm - toBpm) < 1e-9;
+			if (!same) await stretchFile(decodedPath, float, fromBpm, toBpm, (p) => post({ progress: { pct: p * 0.9 } }));
+			const wav = same ? decodedPath : float;
+			const peaks = computePeaks(wav);
+			const r = new WavReader(wav);
 			const frames = r.frames;
 			r.close();
+			await encodeAac(wav, tmp);
 			await fs.promises.writeFile(peaksPath, peaks);
 			await fs.promises.rename(tmp, outPath);
 			return { frames };
@@ -49,19 +47,30 @@ async function main(): Promise<unknown> {
 		}
 	}
 	if (task.type === "ramp") {
-		const tmp = `${task.job.outPath}.${process.pid}.${Date.now()}.part.wav`;
+		const tmp = `${task.job.outPath}.${process.pid}.${Date.now()}.part.m4a`;
+		const wav = `${tmp}.wav`;
 		try {
-			const frames = await renderRamp({ ...task.job, outPath: tmp }, (p) => post({ progress: { pct: p } }));
+			const frames = await renderRamp({ ...task.job, outPath: wav }, (p) => post({ progress: { pct: p * 0.95 } }));
+			await encodeAac(wav, tmp);
 			await fs.promises.rename(tmp, task.job.outPath);
 			return { frames };
 		} finally {
 			await fs.promises.rm(tmp, { force: true });
+			await fs.promises.rm(wav, { force: true });
 		}
 	}
 	if (task.type === "peaks") {
 		const tmp = `${task.job.peaksPath}.${process.pid}.${Date.now()}.part.tmp`;
-		await fs.promises.writeFile(tmp, computePeaks(task.job.wavPath));
-		await fs.promises.rename(tmp, task.job.peaksPath);
+		// A cache file is AAC: decoded for this, then dropped. A source played as it is is a WAV.
+		const decoded = isWav(task.job.wavPath) ? null : `${tmp}.wav`;
+		try {
+			if (decoded) await decodeCache(task.job.wavPath, decoded);
+			await fs.promises.writeFile(tmp, computePeaks(decoded ?? task.job.wavPath));
+			await fs.promises.rename(tmp, task.job.peaksPath);
+		} finally {
+			await fs.promises.rm(tmp, { force: true });
+			if (decoded) await fs.promises.rm(decoded, { force: true });
+		}
 		return {};
 	}
 	if (task.type === "edit-export") return exportEdit(task.job);

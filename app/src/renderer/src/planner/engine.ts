@@ -4,6 +4,7 @@
 // the tempo of that part of the set (see media.ts). A document change while playing throws
 // the schedule away and rebuilds it; newly ready audio is swapped in without a break.
 
+import { audioStart, readTrailer } from "@shared/aac";
 import { fadeGain } from "@shared/fades";
 import { clipPieces } from "@shared/pieces";
 import { JOIN_FADE_SEC, LANES, LOW_CUT_EDGE_SEC, LOW_CUT_END_HZ, LOW_CUT_HZ, LOW_CUT_QS, SAMPLE_RATE, type PlannerDoc } from "@shared/planner";
@@ -69,7 +70,7 @@ function parseWav(bytes: Uint8Array): AudioBuffer {
 		} else if (id === "data") {
 			const start = pos + 8;
 			if (len === 0 || start + len > bytes.byteLength) len = bytes.byteLength - start;
-			// Float32 (older cache files and ramps) or 16/24-bit integer PCM (whole tracks).
+			// Float32, or 16/24-bit integer PCM (a source played as it is, see plainPcmFrames).
 			const float = format === 3 && bits === 32;
 			if (!float && !(format === 1 && (bits === 16 || bits === 24))) throw new Error("Unexpected cache format");
 			const bps = bits / 8;
@@ -116,6 +117,28 @@ function parseWav(bytes: Uint8Array): AudioBuffer {
 	}
 	throw new Error("Cache file has no audio");
 }
+
+let decoder: OfflineAudioContext | null = null;
+
+// A cache file (AAC, see shared/aac.ts) through the browser's own decoder, cut to exactly the
+// audio it was made from: Chromium takes the encoder's priming off by itself, going by the
+// file's edit list, and may leave padding at the end; should a decoder leave the priming in,
+// it is cut off here, so every buffer starts exactly where its audio does and has its length.
+async function decodeCache(bytes: Uint8Array): Promise<AudioBuffer> {
+	const gap = readTrailer(bytes);
+	if (!gap) throw new Error("Not a cache file");
+	decoder ??= new OfflineAudioContext({ numberOfChannels: 2, length: 1, sampleRate: SAMPLE_RATE });
+	const raw = await decoder.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+	if (raw.sampleRate !== SAMPLE_RATE) throw new Error("Unexpected cache format");
+	const start = audioStart(raw.length, gap);
+	if (start === 0 && raw.length === gap.frames && raw.numberOfChannels === 2) return raw;
+	const buf = new AudioBuffer({ numberOfChannels: 2, length: gap.frames, sampleRate: SAMPLE_RATE });
+	const end = Math.min(raw.length, start + gap.frames);
+	for (let c = 0; c < 2; c++) buf.copyToChannel(raw.getChannelData(Math.min(c, raw.numberOfChannels - 1)).subarray(start, end), c);
+	return buf;
+}
+
+const isWav = (b: Uint8Array): boolean => b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45;
 
 class Engine {
 	private ctx: AudioContext | null = null;
@@ -209,8 +232,9 @@ class Engine {
 		{
 			const p = window.api
 				.readAudio(cachePath)
-				.then((bytes) => {
-					const buf = parseWav(bytes);
+				.then(async (bytes) => {
+					// A source played as it is stays a WAV; everything the cache made is AAC.
+					const buf = isWav(bytes) ? parseWav(bytes) : await decodeCache(bytes);
 					this.buffers.set(cachePath, buf);
 					return buf;
 				})
