@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ClipGroup, GroupCreateResult, Snippet } from "../shared/clipboard";
 import type { UpdateCheckResult, UpdatePhase, UpdateProgress } from "../shared/updater";
-import type { EditExportRequest, EditExportResult, Settings, ExportProgress, ExportRequest, ExportResult, PlannerDoc, CueChange, CueInfo, CueRow, ProbeResult, RampRequest, RekordboxGrid, RekordboxLibrary, PlaylistStatus, TagChange, TagChangeResult, SetFile, SetInfo, SetView, StretchProgress, StretchRequest, StretchResult } from "../shared/planner";
+import type { EditExportRequest, EditExportResult, Settings, ExportProgress, ExportRequest, ExportResult, PlannerDoc, CueChange, CueInfo, CueRow, ProbeResult, RampRequest, RekordboxGrid, RekordboxLibrary, PlaylistStatus, TagChange, TagChangeResult, SetFile, SetInfo, SetView, StorageUse, StretchProgress, StretchRequest, StretchResult } from "../shared/planner";
 
 export type WindowState = { focused: boolean; fullScreen: boolean };
 
@@ -88,6 +88,10 @@ const api = {
 	// For tests: brings a set file from outside into the app's sets, and cleans the cache now.
 	importSetFile: (path: string): Promise<string> => ipcRenderer.invoke("planner:set-import", path),
 	pruneCache: (): Promise<void> => ipcRenderer.invoke("planner:prune"),
+	// How much the app keeps on disk, and freeing the rendered audio only the chosen sets use
+	// (with `unused`, also what no set uses).
+	storageUse: (): Promise<StorageUse> => ipcRenderer.invoke("planner:storage"),
+	freeStorage: (setIds: string[], unused: boolean): Promise<void> => ipcRenderer.invoke("planner:storage-free", setIds, unused),
 	reveal: (path: string): Promise<void> => ipcRenderer.invoke("planner:reveal", path),
 	// Starts a drag of a library track's file, out of the app or onto the timeline. `png` is
 	// the picture under the pointer, as a data URL drawn at `scale` pixels per point.

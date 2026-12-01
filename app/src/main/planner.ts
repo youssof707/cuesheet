@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { Worker } from "node:worker_threads";
-import { PEAKS_EXT, rampKey, SAMPLE_RATE, stretchKey, type RampRequest, type EditExportRequest, type EditExportResult, type ExportRequest, type ExportResult, type Cue, type CueChange, type CueInfo, type CueRow, HOT_CUES, type PlannerDoc, type ProbeResult, type RekordboxGrid, type RekordboxLibrary, type RekordboxPlaylist, type PlaylistStatus, type TagChange, type TagChangeResult, type SetFile, type SetInfo, type SetView, type StretchRequest, type StretchResult } from "../shared/planner";
+import { PEAKS_EXT, rampKey, SAMPLE_RATE, stretchKey, type RampRequest, type EditExportRequest, type EditExportResult, type ExportRequest, type ExportResult, type Cue, type CueChange, type CueInfo, type CueRow, HOT_CUES, type PlannerDoc, type ProbeResult, type RekordboxGrid, type RekordboxLibrary, type RekordboxPlaylist, type PlaylistStatus, type TagChange, type TagChangeResult, type SetFile, type SetInfo, type SetView, type StorageUse, type StretchRequest, type StretchResult } from "../shared/planner";
 import { normalizeDoc, renderingsFor, tempoMapOf } from "../shared/renderings";
 import { afconvertToWav } from "./audio/dsp";
 import { readGridTag, type SpliceResult } from "./audio/splice";
@@ -1381,6 +1381,91 @@ async function pruneDropped(): Promise<void> {
 	}
 }
 
+// ---- storage ------------------------------------------------------------------------
+// How much the app keeps on disk, and freeing the rendered audio of chosen sets. Every cache
+// file starts with the hash of the source it was made from (see stretchFile and rampFile),
+// so a source's files are all its renderings, at any tempo, with their waveforms.
+
+const SOURCE_OF = /^(?:ramp-)?([0-9a-f]{16})-/;
+
+async function sizeOf(p: string): Promise<number> {
+	try {
+		const st = await fs.promises.lstat(p);
+		if (!st.isDirectory()) return st.size;
+		const names = await fs.promises.readdir(p);
+		let n = 0;
+		for (const name of names) n += await sizeOf(path.join(p, name));
+		return n;
+	} catch {
+		return 0; // gone meanwhile, or not readable
+	}
+}
+
+// Source hash -> the sets with a track made from that source.
+function setsBySource(): Map<string, string[]> {
+	const out = new Map<string, string[]>();
+	for (const s of allSets()) {
+		try {
+			const hashes = new Set<string>();
+			for (const t of normalizeDoc(s.doc).tracks) {
+				const h = syncHash(t.sourcePath);
+				if (h) hashes.add(h);
+			}
+			for (const h of hashes) out.set(h, [...(out.get(h) ?? []), s.id]);
+		} catch {
+			// a damaged set claims nothing
+		}
+	}
+	return out;
+}
+
+// Source hash -> its files in the cache folder, by name, with their size.
+function cacheBySource(): Map<string, { name: string; size: number }[]> {
+	const out = new Map<string, { name: string; size: number }[]>();
+	for (const name of fs.readdirSync(cacheDir)) {
+		const hash = SOURCE_OF.exec(name)?.[1];
+		if (!hash || name.includes(".part.") || name.endsWith(".work")) continue;
+		const st = fs.statSync(path.join(cacheDir, name), { throwIfNoEntry: false });
+		if (st?.isFile()) out.set(hash, [...(out.get(hash) ?? []), { name, size: st.size }]);
+	}
+	return out;
+}
+
+async function storageUse(): Promise<StorageUse> {
+	const [total, cache] = await Promise.all([sizeOf(dataRoot()), sizeOf(cacheDir)]);
+	const users = setsBySource();
+	const sources = [...cacheBySource()].map(([hash, files]) => ({ bytes: files.reduce((n, f) => n + f.size, 0), sets: users.get(hash) ?? [] }));
+	return { total, cache, sources };
+}
+
+// Removes the rendered audio of every source that only the chosen sets use (and, with
+// `unused`, of the sources no set uses). What a set wants right now stays. All of it is made
+// again from the original files when a set next needs it.
+function freeSets(ids: unknown, unused: unknown): void {
+	const chosen = new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+	const removed = new Set<string>();
+	try {
+		const users = setsBySource();
+		const busy = inUseNames();
+		for (const [hash, files] of cacheBySource()) {
+			const sets = users.get(hash) ?? [];
+			if (sets.length ? !sets.every((id) => chosen.has(id)) : unused !== true) continue;
+			for (const { name } of files) {
+				const audio = name.slice(0, name.indexOf(".wav") + 4);
+				if (busy.has(audio)) continue;
+				fs.rmSync(path.join(cacheDir, name), { force: true });
+				removed.add(path.join(cacheDir, audio));
+			}
+		}
+	} finally {
+		if (removed.size) {
+			for (const [key, file] of keyPaths) if (removed.has(file)) keyPaths.delete(key);
+			for (const file of removed) direct.delete(file);
+			send("planner:cache-removed", [...removed]);
+		}
+	}
+}
+
 let exporting = false;
 let exportWorker: Worker | null = null;
 const cancelled = new WeakSet<Worker>();
@@ -1559,6 +1644,8 @@ export function setupPlanner(): void {
 	});
 	ipcMain.handle("planner:set-import", (_e, file: string): string => addSet(JSON.parse(fs.readFileSync(file, "utf8")) as PlannerDoc, path.basename(file).replace(/\.[^.]+$/, ""), Date.now()));
 	ipcMain.handle("planner:prune", (): void => pruneCache());
+	ipcMain.handle("planner:storage", () => storageUse());
+	ipcMain.handle("planner:storage-free", (_e, ids: unknown, unused: unknown): void => freeSets(ids, unused));
 	ipcMain.handle("planner:reveal", (_e, file: string) => shell.showItemInFolder(file));
 	// A track picked up in the library panel, dragged out as the file itself: Finder, Chrome
 	// and the like get the file where it is. Outside the app the drag offers only a copy, so

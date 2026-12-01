@@ -5,6 +5,7 @@ import type { SetInfo } from "@shared/planner";
 import { newSet, openSet, renameSet } from "./actions";
 import { fmtLength, NameEdit } from "./Panels";
 import { openSettings } from "./Settings";
+import { Storage } from "./Storage";
 import { store, useStore } from "./store";
 
 function fmtWhen(at: number): string {
@@ -87,6 +88,7 @@ export function Home() {
 					</div>
 				)}
 			</div>
+			<Storage />
 		</div>
 	);
 }
