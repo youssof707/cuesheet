@@ -31,7 +31,7 @@ const api = {
 	probe: (path: string): Promise<ProbeResult> => ipcRenderer.invoke("planner:probe", path),
 	rekordbox: (path: string): Promise<RekordboxGrid | null> => ipcRenderer.invoke("planner:rekordbox", path),
 	// null when there is no Rekordbox library on this machine
-	rekordboxLibrary: (): Promise<RekordboxLibrary | null> => ipcRenderer.invoke("planner:rekordbox-library"),
+	rekordboxLibrary: (force?: boolean): Promise<RekordboxLibrary | null> => ipcRenderer.invoke("planner:rekordbox-library", force),
 	// Writes to Rekordbox's own database at once: the track ends up with exactly these tags.
 	setTrackTags: (change: TagChange): Promise<TagChangeResult> => ipcRenderer.invoke("planner:tags-set", change),
 	// Playlist mode: the Rekordbox playlist a set owns. `paths` are the set's files in the order
@@ -41,11 +41,19 @@ const api = {
 	linkPlaylist: (setId: string, playlistId: string | null): Promise<void> => ipcRenderer.invoke("planner:playlist-link", setId, playlistId),
 	createPlaylist: (setId: string, name: string): Promise<void> => ipcRenderer.invoke("planner:playlist-create", setId, name),
 	syncPlaylist: (setId: string, paths: string[]): Promise<string[]> => ipcRenderer.invoke("planner:playlist-sync", setId, paths),
+	// Puts the files Rekordbox does not have yet in its collection (a file put in a set).
+	addToRekordbox: (paths: string[]): Promise<void> => ipcRenderer.invoke("planner:rekordbox-add", paths),
+	// Tracks were added to Rekordbox's collection from here.
+	onRekordboxChanged: (cb: () => void): (() => void) => on("rekordbox:changed", cb),
 	cues: (path: string): Promise<CueInfo> => ipcRenderer.invoke("planner:cues", path),
 	// These write to Rekordbox's own database at once. `kind` 0 is a memory cue, 1 to 8 the
 	// hot cues A to H; a hot cue takes the place of the one already on its letter.
 	cueAdd: (path: string, sec: number, kind: number): Promise<CueChange> => ipcRenderer.invoke("planner:cue-add", path, sec, kind),
 	cueDelete: (path: string, ids: string[]): Promise<CueChange> => ipcRenderer.invoke("planner:cue-delete", path, ids),
+	// Writes this grid into Rekordbox (its analysis files and BPM). Gives an id to put the
+	// grid it had back with.
+	gridSet: (path: string, bpm: number, downbeatSec: number, durationSec: number): Promise<string> => ipcRenderer.invoke("planner:grid-set", path, bpm, downbeatSec, durationSec),
+	gridRestore: (path: string, id: string): Promise<void> => ipcRenderer.invoke("planner:grid-restore", path, id),
 	// Takes the cues with these ids out and puts these rows back in: undo and redo.
 	cueApply: (path: string, remove: string[], insert: CueRow[]): Promise<CueChange> => ipcRenderer.invoke("planner:cue-apply", path, remove, insert),
 	stretch: (req: StretchRequest): Promise<StretchResult> => ipcRenderer.invoke("planner:stretch", req).then(orCancelled),

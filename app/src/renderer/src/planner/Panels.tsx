@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cueName, sameMoment } from "@shared/cues";
 import type { PlannerDoc } from "@shared/planner";
 import { TempoMap, isFlat, snapBpm } from "@shared/tempo";
-import { alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, groupSelection, renameGroup, selectedClipCount, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
+import { adjustTrackGrid, alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, groupSelection, renameGroup, selectedClipCount, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
 import { PlaylistToggle } from "./PlaylistMode";
 import { addCue, deleteCue, waitForHotCue } from "./cues";
 import { engine } from "./engine";
@@ -445,6 +445,7 @@ export function Modals() {
 	const queue = useStore((s) => s.importQueue);
 	const trackBpmEdit = useStore((s) => s.trackBpmEdit);
 	const pending = useStore((s) => s.pendingProjectBpm);
+	const gridClip = useStore((s) => s.pendingGridAdjust);
 	const exportUi = useStore((s) => s.exportUi);
 	const pendingDelete = useStore((s) => s.pendingDelete);
 	const pendingDuplicate = useStore((s) => s.pendingDuplicate);
@@ -487,6 +488,28 @@ export function Modals() {
 					}}
 					onCancel={close}
 				/>
+			</Modal>
+		);
+	}
+	const gridTrack = gridClip !== null ? doc.tracks.find((t) => t.id === doc.clips.find((c) => c.id === gridClip)?.trackId) : undefined;
+	if (gridClip !== null && gridTrack) {
+		const close = (): void => store.set({ pendingGridAdjust: null });
+		const confirm = (): void => {
+			close();
+			void adjustTrackGrid(gridClip);
+		};
+		return (
+			<Modal onClose={close} onEnter={confirm} testId="grid-adjust-modal">
+				<h3>Adjust beat grid of {gridTrack.name}?</h3>
+				<p className="muted">Rekordbox gets an even grid at {gridTrack.bpm} BPM, with its bar lines where the set's bars fall under this clip. Its old grid is replaced; undo puts it back.</p>
+				<div className="buttons">
+					<button className="ghost" onClick={close}>
+						Cancel
+					</button>
+					<button className="primary" data-testid="grid-adjust-confirm" onClick={confirm}>
+						Adjust grid
+					</button>
+				</div>
 			</Modal>
 		);
 	}
@@ -646,6 +669,7 @@ export function ClipMenu() {
 				{track && toEdit && item("Edit automatically", () => openAutoEdit(track.id), { testId: "menu-auto-edit" })}
 				{track && item("Add to editor", () => openTrackEdit(track.id), { testId: "menu-edit" })}
 				{track && item("Change track BPM…", () => store.set({ trackBpmEdit: track.id }), { testId: "menu-bpm" })}
+				{track && item("Adjust beat grid…", () => store.set({ pendingGridAdjust: clip.id }), { disabled: !(cueEdit[track.sourcePath] ?? false), testId: "menu-grid" })}
 				{track && media?.state === "error" && item("Try again", () => retryMedia(track, doc.bpm))}
 				{track && media?.state === "error" && item("Locate file…", () => void relocateTrack(track.id))}
 				{track && item("Show original in Finder", () => void window.api.reveal(track.sourcePath))}
@@ -672,7 +696,7 @@ export function ClipMenu() {
 		const ids = sectionIds;
 		return item("Align to grid", () => editAlignToGrid(ids), { disabled: !editCanAlign(ids), testId: "menu-edit-align" });
 	};
-	const count = (clip ? 9 + (toEdit ? 1 : 0) + (grouping ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length : 0);
+	const count = (clip ? 10 + (toEdit ? 1 : 0) + (grouping ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length : 0);
 	const x = Math.min(menu.x, window.innerWidth - 230);
 	const y = Math.max(0, Math.min(menu.y, window.innerHeight - 20 - count * 31));
 	return (

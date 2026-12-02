@@ -4,8 +4,8 @@ import os from 'node:os';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Where finished tracks go. Hard-coded for now.
-export const STORE_DIR = path.join(ROOT, 'store');
+// Where finished tracks go (user's choice, 2026-12-02).
+export const STORE_DIR = path.join(os.homedir(), 'Working Files', 'DJ', 'dl-util');
 export const RUNS_DIR = path.join(ROOT, 'gate-dl', 'runs');
 
 
@@ -31,4 +31,4 @@ export const MIN_AUDIO_BYTES = 500 * 1024;
 // Used when a gate REQUIRES an email (optional email steps are skipped). null = fail loudly.
 // Hypeddit checks it server-side (POST /verifyEmailAddress -> status F for mailinator.com), so a
 // disposable domain won't do; it must be a real inbox the user picks.
-export const GATE_EMAIL = null; // { name: 'phvraoh', email: '…' }
+export const GATE_EMAIL = { name: 'Youssof', email: 'youssoffahmy@gmail.com' }; // user's choice, 2026-12-02

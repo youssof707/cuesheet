@@ -706,6 +706,164 @@ export function changeCues(bin: string, dbPath: string, job: CueChangeJob): CueC
 	return { removed: rows("removed"), added: rows("added") };
 }
 
+// ---- changing a beat grid -----------------------------------------------------------
+// Rekordbox keeps a track's grid twice: every beat in the .DAT's PQTZ section, and in the
+// .EXT's PQT2 section (its first and last beat, a beat count, and two bytes of its own per
+// beat). Its BPM column in the database is what the library shows.
+
+// A track's grid files and BPM as they were, so a change can be put back exactly.
+export type GridSnapshot = { dat: string; datBytes: Uint8Array; extBytes: Uint8Array | null; contentId: string; bpm: number | null };
+// One even grid: `downbeatMs` is a bar line on Rekordbox's clock, `lengthMs` the track's length.
+export type GridChangeJob = { dat: string; contentId: string; bpm: number; downbeatMs: number; lengthMs: number };
+
+// Every beat of an even grid from the start of the track to its end, bar lines numbered 1.
+export function evenBeats(bpm: number, downbeatMs: number, lengthMs: number): AnlzBeat[] {
+	const beatMs = 60000 / bpm;
+	const tempo = Math.round(bpm * 100);
+	const out: AnlzBeat[] = [];
+	for (let i = Math.ceil(-downbeatMs / beatMs - 1e-9); ; i++) {
+		const ms = Math.round(downbeatMs + i * beatMs);
+		if (ms > lengthMs) break;
+		if (ms >= 0) out.push({ no: (((i % 4) + 4) % 4) + 1, tempo, ms });
+	}
+	return out;
+}
+
+// The file with one section replaced by `make(old section)`, and its total length updated.
+function replaceSection(buf: Buffer, tag: string, make: (s: Section) => Buffer): Buffer | null {
+	const s = sections(buf).find((x) => x.tag === tag);
+	if (!s) return null;
+	const out = Buffer.concat([buf.subarray(0, s.pos), make(s), buf.subarray(s.end)]);
+	out.writeUInt32BE(out.length, 8);
+	return out;
+}
+
+function writeBeat(b: Buffer, at: number, beat: AnlzBeat): void {
+	b.writeUInt16BE(beat.no, at);
+	b.writeUInt16BE(beat.tempo, at + 2);
+	b.writeUInt32BE(beat.ms, at + 4);
+}
+
+export function gridDat(buf: Buffer, beats: AnlzBeat[]): Buffer {
+	const out = replaceSection(buf, "PQTZ", (s) => {
+		const head = buf.subarray(s.pos, s.body);
+		if (head.length < 24) throw new Error("Rekordbox's grid file is not one this app knows");
+		const sec = Buffer.alloc(head.length + beats.length * 8);
+		head.copy(sec);
+		sec.writeUInt32BE(sec.length, 8);
+		sec.writeUInt32BE(beats.length, 20);
+		beats.forEach((b, i) => writeBeat(sec, head.length + i * 8, b));
+		return sec;
+	});
+	if (!out) throw new Error("Rekordbox has no beat grid for this track");
+	return out;
+}
+
+// The PQT2 section with the new first and last beat and count. Its own two bytes a beat are
+// kept for the beats both grids have, and are zero for any beat added.
+export function gridExt(buf: Buffer, beats: AnlzBeat[]): Buffer | null {
+	if (beats.length === 0) return null;
+	return replaceSection(buf, "PQT2", (s) => {
+		const head = buf.subarray(s.pos, s.body);
+		if (head.length !== 56) throw new Error("Rekordbox's grid file is not one this app knows");
+		const oldCount = Math.min(buf.readUInt32BE(s.pos + 40), Math.floor((s.end - s.body) / 2));
+		const sec = Buffer.alloc(56 + beats.length * 2);
+		head.copy(sec);
+		sec.writeUInt32BE(sec.length, 8);
+		writeBeat(sec, 24, beats[0]);
+		writeBeat(sec, 32, beats[beats.length - 1]);
+		sec.writeUInt32BE(beats.length, 40);
+		buf.copy(sec, 56, s.body, s.body + Math.min(oldCount, beats.length) * 2);
+		return sec;
+	});
+}
+
+const extOf = (dat: string): string => dat.replace(/\.DAT$/i, ".EXT");
+
+function writeAtomic(file: string, bytes: Uint8Array): void {
+	const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+	try {
+		fs.writeFileSync(tmp, bytes);
+		fs.renameSync(tmp, file);
+	} finally {
+		fs.rmSync(tmp, { force: true });
+	}
+}
+
+// Sets the track's BPM column (BPM x 100), or puts it back. Says what it was.
+function setContentBpm(bin: string, dbPath: string, contentId: string, bpm100: number | null): number | null {
+	const at = sqlValue(stampNow());
+	const id = sqlValue(contentId);
+	const lines = [
+		`PRAGMA key = '${DB_KEY}';`,
+		"PRAGMA cipher_compatibility = 4;",
+		"PRAGMA busy_timeout = 3000;",
+		"PRAGMA wal_autocheckpoint = 0;",
+		"create temp table dj_check (ok integer, constraint content_table_changed check (ok));",
+		"insert into dj_check select (select count(*) from pragma_table_info('djmdContent') where name in ('BPM', 'updated_at', 'rb_local_usn')) = 3;",
+		"insert into dj_check select exists (select 1 from agentRegistry where registry_id = 'localUpdateCount');",
+		"BEGIN IMMEDIATE;",
+		`select 'DJ:bpm:' || json_object('bpm', BPM) from djmdContent where ID = ${id};`,
+	];
+	if (bpm100 !== null) {
+		lines.push(
+			`update djmdContent set BPM = ${Math.round(bpm100)}, updated_at = ${at}, rb_local_usn = (select cast(int_1 as integer) + 1 from agentRegistry where registry_id = 'localUpdateCount') where ID = ${id} and BPM is not ${Math.round(bpm100)};`,
+			`update agentRegistry set int_1 = cast(int_1 as integer) + 1, updated_at = ${at} where registry_id = 'localUpdateCount' and changes() > 0;`,
+		);
+	}
+	lines.push("COMMIT;");
+	const r = spawnSync(bin, ["-batch", "-bail", dbPath], { input: lines.join("\n"), encoding: "utf8", maxBuffer: 1 << 26 });
+	if (r.status !== 0) {
+		const said = (r.stderr || String(r.error ?? "")).trim();
+		if (/content_table_changed|no such table/.test(said)) throw new Error("This version of Rekordbox is not supported for changing grids yet");
+		if (/locked|busy/i.test(said)) throw new Error("Rekordbox is busy with its library. Try again in a moment");
+		throw new Error(`Rekordbox's database could not be changed: ${said.split("\n").pop()}`);
+	}
+	const was = printed<{ bpm: unknown }>(r.stdout, "bpm");
+	return typeof was?.bpm === "number" ? was.bpm : null;
+}
+
+// A copy of the track's grid files as they were before this app first changed them, kept in
+// `backupDir`. Never overwritten, so it stays the original.
+function backupGridFiles(dat: string, backupDir: string): void {
+	const to = path.join(backupDir, datKey(dat).replace(/\//g, "_"));
+	if (fs.existsSync(to)) return;
+	fs.mkdirSync(to, { recursive: true });
+	fs.copyFileSync(dat, path.join(to, path.basename(dat)));
+	if (fs.existsSync(extOf(dat))) fs.copyFileSync(extOf(dat), path.join(to, path.basename(extOf(dat))));
+}
+
+// Gives the track an even grid in Rekordbox: its analysis files and its BPM. Returns what it
+// had, for undo. The files go back if the database cannot be changed.
+export function changeGrid(bin: string, dbPath: string, backupDir: string, job: GridChangeJob): GridSnapshot {
+	if (!(job.bpm >= 20 && job.bpm <= 400) || !Number.isFinite(job.downbeatMs) || !(job.lengthMs > 0)) throw new Error("That is not a beat grid");
+	backupGridFiles(job.dat, backupDir);
+	const datBytes = fs.readFileSync(job.dat);
+	const extPath = extOf(job.dat);
+	const extBytes = fs.existsSync(extPath) ? fs.readFileSync(extPath) : null;
+	const beats = evenBeats(job.bpm, job.downbeatMs, job.lengthMs);
+	if (beats.length < 2) throw new Error("The track is too short for a beat grid");
+	const newDat = gridDat(datBytes, beats);
+	const newExt = extBytes ? gridExt(extBytes, beats) : null;
+	writeAtomic(job.dat, newDat);
+	if (newExt) writeAtomic(extPath, newExt);
+	try {
+		const bpm = setContentBpm(bin, dbPath, job.contentId, job.bpm * 100);
+		return { dat: job.dat, datBytes, extBytes, contentId: job.contentId, bpm };
+	} catch (e) {
+		writeAtomic(job.dat, datBytes);
+		if (extBytes) writeAtomic(extPath, extBytes);
+		throw e;
+	}
+}
+
+// Puts a grid back exactly as a snapshot had it.
+export function restoreGrid(bin: string, dbPath: string, snap: GridSnapshot): void {
+	writeAtomic(snap.dat, snap.datBytes);
+	if (snap.extBytes) writeAtomic(extOf(snap.dat), snap.extBytes);
+	if (snap.bpm !== null) setContentBpm(bin, dbPath, snap.contentId, snap.bpm);
+}
+
 // ---- changing My Tags ---------------------------------------------------------------
 
 // The columns of Rekordbox's tag tables; as with cues, a table that has changed is not written.

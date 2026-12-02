@@ -174,6 +174,9 @@ async function main() {
     }
     state.expanded = expanded;
   }
+  // No gate, but a Beatport link: the track is for sale, not free. The agent adds it to the cart.
+  const beatport = !gate && [...state.candidates, ...(state.expanded || []).map(e => e.to)].find(u => /(^|\.)beatport\.com$/i.test(new URL(u).hostname) && /\/(track|release)\//.test(u));
+  if (beatport) fail(CODES.PURCHASE_ONLY, `no free download; buy on Beatport: ${beatport}`, { beatport, candidates: state.candidates });
   if (!gate) fail(CODES.UNKNOWN_GATE, `no gate utility matches any link on this track; known gates: ${GATES.map(g => g.name).join(', ')}`, { candidates: state.candidates, expanded: state.expanded });
   state.gate = gate.name; state.gateUrl = gateUrl;
 

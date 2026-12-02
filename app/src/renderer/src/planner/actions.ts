@@ -122,8 +122,15 @@ function placeTrack(track: PlannerTrack, lane: number, beat: number | null): voi
 	}
 	const clip: Clip = { id: newId("c"), trackId: track.id, lane: Math.min(LANES - 1, Math.max(0, lane)), startBeat, offsetBeat, lengthBeat: total - offsetBeat };
 	const tracks = s.doc.tracks.some((t) => t.id === track.id) ? s.doc.tracks.map((t) => (t.id === track.id ? track : t)) : [...s.doc.tracks, track];
+	const isNewFile = !s.doc.tracks.some((t) => t.sourcePath === track.sourcePath);
 	store.commit({ ...s.doc, tracks, clips: [...s.doc.clips, clip] });
+	if (isNewFile) addToRekordbox(track.sourcePath);
 	store.set({ lastPlacedEnd: startBeat + clip.lengthBeat, selection: [clip.id] });
+}
+
+// A file put in the set goes into Rekordbox's collection too, when Rekordbox does not have it.
+export function addToRekordbox(path: string): void {
+	window.api.addToRekordbox([path]).catch((e) => toast(`${path.split("/").pop()}: ${errorText(e)}`));
 }
 
 export function confirmImport(bpm: number): void {
@@ -395,9 +402,32 @@ function placeSnippet(snip: Snippet): void {
 	store.commit(r.doc);
 	store.set({ selection: r.ids });
 	// The paste is brought into view when the playhead is off screen.
+	reveal(at);
+}
+
+// Scrolls the timeline to a beat when it is off screen, leaving it a quarter of the way in.
+function reveal(beat: number): void {
 	const s = store.get();
-	const x = at * s.pxPerBeat - s.scrollX;
-	if (x < 0 || x > s.viewportW - 80) store.set({ scrollX: clampScroll(at * s.pxPerBeat - s.viewportW / 4, s.pxPerBeat) });
+	const x = beat * s.pxPerBeat - s.scrollX;
+	if (x < 0 || x > s.viewportW - 80) store.set({ scrollX: clampScroll(beat * s.pxPerBeat - s.viewportW / 4, s.pxPerBeat) });
+}
+
+// The earliest clip in the set of the file at `path` (the top lane first on a tie), if any.
+export function firstClipOf(doc: PlannerDoc, path: string): Clip | undefined {
+	const ids = new Set(doc.tracks.filter((t) => t.sourcePath === path).map((t) => t.id));
+	let first: Clip | undefined;
+	for (const c of doc.clips) {
+		if (ids.has(c.trackId) && (!first || c.startBeat < first.startBeat || (c.startBeat === first.startBeat && c.lane < first.lane))) first = c;
+	}
+	return first;
+}
+
+// Moves the playhead to where the file at `path` first comes in the set, and shows it.
+export function locateTrack(path: string): void {
+	const c = firstClipOf(store.get().doc, path);
+	if (!c) return;
+	engine.seek(c.startBeat);
+	reveal(c.startBeat);
 }
 
 export function splitAt(beat: number, onlyIds?: string[]): void {
@@ -486,6 +516,41 @@ export function setTrackBpm(trackId: string, bpm: number): void {
 	});
 }
 
+// "Adjust beat grid": the track's bar lines move onto the set's bars where this clip sits,
+// here and in Rekordbox, which gets an even grid at the track's BPM here. The clips stay put.
+// Undo puts back the grid Rekordbox had.
+export async function adjustTrackGrid(clipId: string): Promise<void> {
+	const s = store.get();
+	const clip = s.doc.clips.find((c) => c.id === clipId);
+	const track = clip && s.doc.tracks.find((t) => t.id === clip.trackId);
+	if (!clip || !track) return;
+	const gen = s.setGen;
+	// The timeline beat where the track starts; the set's bar lines are every 4 beats.
+	const anchor = clip.startBeat - clip.offsetBeat;
+	const bar = ((-anchor % 4) + 4) % 4;
+	const downbeatSec = (bar * 60) / track.bpm;
+	const failed = (e: unknown): void => toast(`Rekordbox was not changed: ${errorText(e)}`);
+	const write = (): Promise<string> => window.api.gridSet(track.sourcePath, track.bpm, downbeatSec, track.durationSec);
+	let undoId: string;
+	try {
+		undoId = await write();
+	} catch (e) {
+		failed(e);
+		return;
+	}
+	const now = store.get();
+	if (now.setGen !== gen) return;
+	const doc = { ...now.doc, tracks: now.doc.tracks.map((t) => (t.sourcePath === track.sourcePath && t.bpm === track.bpm ? { ...t, downbeatSec } : t)) };
+	store.commitWith(doc, {
+		undo: () => void window.api.gridRestore(track.sourcePath, undoId).catch(failed),
+		redo: () =>
+			void write().then((id) => {
+				undoId = id;
+			}, failed),
+	});
+	toast(`Beat grid written to Rekordbox. Load ${track.name} again there to see it.`, "info");
+}
+
 export function setProjectBpm(raw: number): void {
 	const bpm = Math.round(raw);
 	const s = store.get();
@@ -509,6 +574,7 @@ export async function relocateTrack(trackId: string): Promise<void> {
 	try {
 		const probe = await window.api.probe(paths[0]);
 		store.commit({ ...s.doc, tracks: s.doc.tracks.map((t) => (t.id === trackId ? { ...t, sourcePath: probe.path, durationSec: probe.durationSec } : t)) });
+		addToRekordbox(probe.path);
 	} catch (e) {
 		toast(errorText(e));
 	}

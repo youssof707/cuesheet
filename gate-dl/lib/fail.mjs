@@ -11,6 +11,7 @@ export const CODES = {
   UNKNOWN_GATE: 'UNKNOWN_GATE',   // links found, but no gate utility matches them
   GATE_CHANGED: 'GATE_CHANGED',   // a known gate's page no longer looks as expected
   GATE_FAILED: 'GATE_FAILED',     // gate flow ran but refused to unlock
+  PURCHASE_ONLY: 'PURCHASE_ONLY', // no free download, only store links; details.beatport = Beatport URL to cart
   DOWNLOAD: 'DOWNLOAD',           // fetching the file failed
   BAD_FILE: 'BAD_FILE',           // the file is not audio / too small
   TIMEOUT: 'TIMEOUT',             // global run timeout

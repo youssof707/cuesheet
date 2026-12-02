@@ -1162,6 +1162,7 @@ button.group-icon:hover {
 }
 /* search, then the sort order and its direction, on one line */
 .library-tools {
+	position: relative;
 	display: flex;
 	gap: 6px;
 	margin-bottom: 8px;
@@ -1276,6 +1277,13 @@ button.group-icon:hover {
 .library-filter.open > button:first-child {
 	color: var(--text);
 	background: rgba(255, 255, 255, 0.05);
+}
+/* reads Rekordbox again; the arrow turns while it does */
+.library-refresh {
+	flex: none;
+}
+.library-refresh svg.spinning {
+	animation: spin 0.8s linear infinite;
 }
 .library-filter.on {
 	background: rgba(91, 140, 255, 0.14);

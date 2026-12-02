@@ -1,7 +1,9 @@
-// The library panel: Rekordbox's tracks and playlists, to search, sort and add to the set. Read-only.
+// The library panel: Rekordbox's tracks and playlists, or just the ones in the open set, to
+// search, sort and add to the set. Read-only.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { RekordboxLibrary, RekordboxPlaylist, RekordboxTag, RekordboxTrack, TagChangeResult } from "@shared/planner";
 import { snapBpm } from "@shared/tempo";
+import { firstClipOf, locateTrack } from "./actions";
 import { startLibraryDrag } from "./libraryDrag";
 import { libraryPreviewAt, playLibraryPreview, stopLibraryPreview, useLibraryPreview } from "./libraryPreview";
 import { hueVars, keyHue } from "./Timeline";
@@ -90,6 +92,13 @@ function dragPicture(t: RekordboxTrack): { png: string; scale: number } {
 }
 
 const ALL = "All tracks";
+// What the "In this set" list goes by where a playlist's id would, to remember its picked row.
+const SET_LIST = "\0set";
+const TABS = [
+	["library", "Library"],
+	["set", "In this set"],
+	["groups", "Groups"],
+] as const;
 
 // Along the foot of a row: click anywhere on it to hear the track from there. While it
 // plays, it fills up to where the preview is.
@@ -573,7 +582,8 @@ function TrackRow({ track: t, tags, ghosts, editing, no, top, previewing, starre
 }
 
 // The right-click menu of a library track.
-function RowMenu({ x, y, onTag, onClose }: { x: number; y: number; onTag: () => void; onClose: () => void }) {
+// Locate shows only when the track is in the set.
+function RowMenu({ x, y, onTag, onLocate, onClose }: { x: number; y: number; onTag: () => void; onLocate?: () => void; onClose: () => void }) {
 	useEffect(() => {
 		window.addEventListener("pointerdown", onClose);
 		window.addEventListener("blur", onClose);
@@ -583,7 +593,19 @@ function RowMenu({ x, y, onTag, onClose }: { x: number; y: number; onTag: () => 
 		};
 	}, [onClose]);
 	return (
-		<div className="menu" data-testid="library-menu" style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 50) }} onContextMenu={(e) => e.preventDefault()}>
+		<div className="menu" data-testid="library-menu" style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - (onLocate ? 84 : 50)) }} onContextMenu={(e) => e.preventDefault()}>
+			{onLocate && (
+				<button
+					data-testid="library-menu-locate"
+					onPointerDown={(e) => e.stopPropagation()}
+					onClick={() => {
+						onClose();
+						onLocate();
+					}}
+				>
+					<span>Locate</span>
+				</button>
+			)}
 			<button
 				data-testid="library-menu-tag"
 				onPointerDown={(e) => e.stopPropagation()}
@@ -608,6 +630,7 @@ export function Library() {
 	// undefined while it is being read; null when there is no Rekordbox library here
 	const [library, setLibrary] = useState<RekordboxLibrary | null | undefined>(undefined);
 	const [failed, setFailed] = useState(false);
+	const [refreshing, setRefreshing] = useState(false);
 	const [query, setQuery] = useState("");
 	const [scrollTop, setScrollTop] = useState(0);
 	const [height, setHeight] = useState(0);
@@ -625,10 +648,11 @@ export function Library() {
 	const [ops, setOps] = useState<{ track: string; id: string; add: boolean }[]>([]);
 	const starred = useStore((s) => s.starred);
 	const tab = useStore((s) => s.sidebarTab);
-	// So does switching to the Groups tab, which hides the tracks.
-	useEffect(() => {
-		if (tab !== "library") stopLibraryPreview();
-	}, [tab]);
+	const inSet = tab === "set";
+	const clips = useStore((s) => s.doc.clips);
+	const setTracks = useStore((s) => s.doc.tracks);
+	// So does switching tabs, which changes or hides the tracks.
+	useEffect(() => stopLibraryPreview(), [tab]);
 	const [width, setWidth] = useState(savedWidth);
 	const [menu, setMenu] = useState<{ x: number; y: number; track: RekordboxTrack } | null>(null);
 	const [tagging, setTagging] = useState<RekordboxTrack | null>(null);
@@ -688,11 +712,60 @@ export function Library() {
 		};
 	}, []);
 
+	// Files put in a set go into Rekordbox from here: they show up at once. A failed read keeps
+	// the list as it is.
+	useEffect(
+		() =>
+			window.api.onRekordboxChanged(() => {
+				window.api.rekordboxLibrary().then(
+					(read) => {
+						setTrackKeys(read);
+						setLibrary(read);
+					},
+					() => {},
+				);
+			}),
+		[],
+	);
+
+	// Reads Rekordbox again, for tracks added there while the panel is open. A failed read
+	// keeps the list as it is.
+	const refresh = (): void => {
+		if (refreshing) return;
+		setRefreshing(true);
+		window.api
+			.rekordboxLibrary(true)
+			.then(
+				(read) => {
+					setTrackKeys(read);
+					setLibrary(read);
+				},
+				(e) => store.set({ toast: `Could not refresh the library: ${String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}` }),
+			)
+			.finally(() => setRefreshing(false));
+	};
+
 	// A playlist that is no longer in Rekordbox falls back to all tracks.
 	const playlist = useMemo(() => library?.playlists.find((p) => p.id === playlistId) ?? null, [library, playlistId]);
 	const rows = useMemo(() => {
 		if (!library) return [];
 		const row = (t: RekordboxTrack, no: number): Row => ({ track: t, no, text: plain(`${t.title} ${t.artist}`) });
+		// In this set: the library tracks that have a clip on the timeline, numbered in the order
+		// they first come in.
+		if (inSet) {
+			const byPath = new Map(library.tracks.filter((t) => t.available).map((t) => [t.path, t]));
+			const pathOf = new Map(setTracks.map((t) => [t.id, t.sourcePath]));
+			const seen = new Set<string>();
+			const out: Row[] = [];
+			for (const c of [...clips].sort((a, b) => a.startBeat - b.startBeat || a.lane - b.lane)) {
+				const path = pathOf.get(c.trackId);
+				const t = path === undefined ? undefined : byPath.get(path);
+				if (!t || seen.has(t.path)) continue;
+				seen.add(t.path);
+				out.push(row(t, out.length + 1));
+			}
+			return out;
+		}
 		// Tracks with no file to load (streaming, or the file is gone) are left out, but
 		// still count towards the numbers, so they match Rekordbox's.
 		if (!playlist) return library.tracks.map((t, i) => row(t, i + 1)).filter((r) => r.track.available);
@@ -706,7 +779,7 @@ export function Library() {
 			if (t.available) out.push(row(t, no));
 		}
 		return out;
-	}, [library, playlist]);
+	}, [library, playlist, inSet, clips, setTracks]);
 	// The picked tags of tag editor mode, in the order the tags are listed; none while it is off.
 	const quick = useMemo(() => (tagMode && library?.canTag !== false ? (library?.tags ?? []).filter((t) => quickTags.includes(t.id)) : []), [library, tagMode, quickTags]);
 	// A track's tags as they are about to be: with the ones being written put on or taken off.
@@ -747,8 +820,9 @@ export function Library() {
 			)
 			.finally(() => setOps((o) => o.filter((x) => x !== op)));
 	};
-	const selected = picked && picked.list === (playlist?.id ?? null) ? picked.no : null;
-	const select = (no: number): void => setPicked({ list: playlist?.id ?? null, no });
+	const listId = inSet ? SET_LIST : (playlist?.id ?? null);
+	const selected = picked && picked.list === listId ? picked.no : null;
+	const select = (no: number): void => setPicked({ list: listId, no });
 	// A starred track picks its row in the list, if it is there.
 	const selectTrack = (t: RekordboxTrack): void => {
 		const r = rows.find((x) => x.track.path === t.path);
@@ -767,7 +841,7 @@ export function Library() {
 		return starred.flatMap((p) => byPath.get(p) ?? []);
 	}, [library, starred]);
 
-	const ready = !!library && tab === "library";
+	const ready = !!library && tab !== "groups";
 	useLayoutEffect(() => {
 		const el = list.current;
 		if (!el) return;
@@ -790,15 +864,16 @@ export function Library() {
 	const first = Math.max(0, Math.floor(scrollTop / ROW) - SPARE);
 	const last = Math.min(shown.length, Math.ceil((scrollTop + height) / ROW) + SPARE);
 	// A new order starts going up; the arrow turns it round.
-	const sortBy = (by: LibrarySort["by"]): void => store.set({ librarySort: { by, down: false } });
+	// Date added starts newest first; playlist order, BPM and key start from the top.
+	const sortBy = (by: LibrarySort["by"]): void => store.set({ librarySort: { by, down: by === "number" && !playlist } });
 	const flipSort = (): void => store.set({ librarySort: { ...sort, down: !sort.down } });
 
 	return (
 		<aside className="library" data-testid="library" style={{ width }}>
 			<div className="sidebar-tabs" role="tablist">
-				{(["library", "groups"] as const).map((t) => (
+				{TABS.map(([t, label]) => (
 					<button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} data-testid={`sidebar-tab-${t}`} onClick={() => store.set({ sidebarTab: t })}>
-						{t === "library" ? "Library" : "Groups"}
+						{label}
 					</button>
 				))}
 			</div>
@@ -816,17 +891,27 @@ export function Library() {
 				</p>
 			) : (
 				<>
-					<div className="library-pick">
-						<PlaylistPicker
-							playlists={library.playlists}
-							chosen={playlist}
-							onPick={(id) => {
-								store.set({ libraryPlaylist: id });
-								search.current?.focus();
-							}}
-						/>
-						<FilterButton filter={filter} tags={library.tags} canTag={library.canTag !== false} />
-					</div>
+					{!inSet && (
+						<div className="library-pick">
+							<PlaylistPicker
+								playlists={library.playlists}
+								chosen={playlist}
+								onPick={(id) => {
+									// Date added and playlist order share a place in the sort; each starts its own way.
+									store.set({ libraryPlaylist: id, ...(sort.by === "number" && { librarySort: { by: "number", down: id === null } }) });
+									search.current?.focus();
+								}}
+							/>
+							<FilterButton filter={filter} tags={library.tags} canTag={library.canTag !== false} />
+							<div className="library-filter library-refresh">
+								<button data-testid="library-refresh" aria-label="Refresh library" disabled={refreshing} onClick={refresh}>
+									<svg className={refreshing ? "spinning" : undefined} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+										<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+									</svg>
+								</button>
+							</div>
+						</div>
+					)}
 					<div className="library-tools">
 						<div className="library-search">
 							<input
@@ -862,7 +947,7 @@ export function Library() {
 						</div>
 						<div className="library-sort">
 							<select data-testid="library-sort" aria-label="Sort by" value={sort.by} onChange={(e) => sortBy(e.target.value as LibrarySort["by"])}>
-								<option value="number">{playlist ? "Playlist order" : "Date added"}</option>
+								<option value="number">{inSet ? "Set order" : playlist ? "Playlist order" : "Date added"}</option>
 								<option value="bpm">BPM</option>
 								<option value="key">Key</option>
 							</select>
@@ -872,14 +957,15 @@ export function Library() {
 								</svg>
 							</button>
 						</div>
+						{inSet && <FilterButton filter={filter} tags={library.tags} canTag={library.canTag !== false} />}
 					</div>
 					<div className="library-list" data-testid="library-list" ref={list} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
 						{shown.length === 0 ? (
-							<p className="muted">{rows.length ? "No tracks match" : "This playlist is empty"}</p>
+							<p className="muted">{rows.length ? "No tracks match" : inSet ? "No library tracks in this set yet" : "This playlist is empty"}</p>
 						) : (
 							<div style={{ height: shown.length * ROW }}>
 								{shown.slice(first, last).map(({ track: t, no }, i) => (
-									<TrackRow key={no} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={no} top={(first + i) * ROW} previewing={previewing === t.path} starred={starred.includes(t.path)} selected={no === selected} numbered={!!playlist} onSelect={() => select(no)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
+									<TrackRow key={no} track={t} tags={tagsOf(t)} ghosts={ghostsOf(t)} editing={tagMode && library.canTag !== false} no={no} top={(first + i) * ROW} previewing={previewing === t.path} starred={starred.includes(t.path)} selected={no === selected} numbered={!!playlist || inSet} onSelect={() => select(no)} onMenu={openMenu} onTag={setTagging} onQuickTag={changeTag} />
 								))}
 							</div>
 						)}
@@ -902,7 +988,15 @@ export function Library() {
 					)}
 				</>
 			)}
-			{menu && <RowMenu x={menu.x} y={menu.y} onClose={closeMenu} onTag={() => setTagging(menu.track)} />}
+			{menu && (
+				<RowMenu
+					x={menu.x}
+					y={menu.y}
+					onClose={closeMenu}
+					onTag={() => setTagging(menu.track)}
+					onLocate={firstClipOf(store.get().doc, menu.track.path) ? () => locateTrack(menu.track.path) : undefined}
+				/>
+			)}
 			{tagging && library && (
 				<TagModal
 					track={tagging}

@@ -31,7 +31,15 @@ const SUPPORTED_PLATFORMS = ['soundcloud']; // extend as step handlers are added
 
 export default {
   name: 'hypeddit',
-  match: url => /(^|\.)hypeddit\.com$/i.test(new URL(url).hostname) && new URL(url).pathname.split('/').filter(Boolean).length >= 2,
+  // Gates live at /<artist>/<track> and also at short/vanity one-segment paths
+  // (hypeddit.com/levelsbeastboisucks -> hypeddit.com/1j71vq, verified 2026-12-02: same page).
+  match: url => {
+    const u = new URL(url);
+    if (!/(^|\.)hypeddit\.com$/i.test(u.hostname)) return false;
+    const segs = u.pathname.split('/').filter(Boolean);
+    if (segs.length === 1) return !/^(login|signup|register|pricing|about|blog|terms|privacy|faq|contact|features|dashboard|account|explore|search|help)$/i.test(segs[0]);
+    return segs.length >= 2;
+  },
 
   async run({ page, url, step, fail, CODES, sleep, config }) {
     let emailTries = 0;
@@ -39,8 +47,15 @@ export default {
     await page.goto(url);
     const info = await page.eval(() => {
       const m = document.documentElement.outerHTML.match(/var step_array\s*=\s*(\[[\s\S]*?\]);/);
-      return { stepArray: m ? m[1] : null, title: document.title, hasLanding: !!document.querySelector('#downloadProcess') };
+      const links = [...document.querySelectorAll('a[href]')].map(a => a.href);
+      return { stepArray: m ? m[1] : null, title: document.title, hasLanding: !!document.querySelector('#downloadProcess'),
+        beatport: links.find(h => /beatport\.com\/(track|release)\//.test(h)) || null,
+        stores: links.filter(h => /spotify|apple\.com|beatport|itunes|deezer|tidal|amazon/.test(h)) };
     });
+    // Smart link (verified 2026-12-02 on hypeddit.com/thelivingproof/allineed): Play/Buy rows for
+    // Spotify, Apple Music, iTunes, Beatport, SoundCloud; no step_array, no #downloadProcess. Not free.
+    if (!info.hasLanding && !info.stepArray && info.beatport)
+      fail(CODES.PURCHASE_ONLY, `Hypeddit smart link, no free download; buy on Beatport: ${info.beatport}`, info);
     if (!info.hasLanding) fail(CODES.GATE_CHANGED, 'no #downloadProcess button on the Hypeddit page (removed gate, 404, or new layout)', info);
     let groups;
     try { groups = JSON.parse(info.stepArray); } catch { fail(CODES.GATE_CHANGED, 'could not parse step_array', info); }
@@ -52,12 +67,50 @@ export default {
     const unsupported = groups.filter(g => !optional(g) && !g.some(p => SUPPORTED_PLATFORMS.includes(String(p).toLowerCase().trim())));
     if (unsupported.length) step(`hypeddit: non-SoundCloud groups ${JSON.stringify(unsupported)}; will try their skip links`);
 
-    // Never let step buttons open popups.
+    // Never let step buttons open popups, except the OAuth connects (a[id^=login_to_]): required
+    // Spotify/YouTube groups are verified server-side through them, and only open OAuth hosts.
     const stripPopups = () => page.eval(() => {
-      document.querySelectorAll('[onclick*="PopupCenter"]').forEach(a => a.removeAttribute('onclick'));
-      window.PopupCenterDual = window.PopupCenter = () => {};
+      document.querySelectorAll('[onclick*="PopupCenter"]:not([id^="login_to_"])').forEach(a => a.removeAttribute('onclick'));
+      if (!window.__gateDlPopup) {
+        const orig = window.PopupCenterDual;
+        window.__gateDlPopup = true;
+        window.PopupCenterDual = window.PopupCenter = (u, ...rest) => {
+          if (orig && /^https:\/\/(accounts\.spotify\.com|accounts\.google\.com)\//.test(String(u))) return orig(u, ...rest);
+        };
+      }
       return true;
     });
+
+    // Approves an OAuth popup (Spotify "Agree", Google account pick + Continue/Allow) until the
+    // active slide moves on. Verified 2026-12-02 on hypeddit.com/enfor/somewhereibelong… (sp + yt).
+    const approveOAuth = async (key) => {
+      const end = Date.now() + 90000;
+      const log = [];
+      while (Date.now() < end) {
+        const active = await page.eval(() => { const sl = [...document.querySelectorAll('.fangate-slider-content')].find(e => !e.classList.contains('move-left')); return sl ? sl.className.trim().split(/\s+/)[0] : null; });
+        if (active !== key) return;
+        for (const t of await browser.pageTargets()) {
+          if (!/accounts\.spotify\.com|accounts\.google\.com/.test(t.url)) continue;
+          const p = await browser.attach(t.targetId);
+          const sel = await p.eval(() => {
+            const vis = e => e && e.offsetParent && !e.disabled;
+            const tag = e => { e.id ||= 'gate-dl-' + Math.random().toString(36).slice(2); return '#' + CSS.escape(e.id); };
+            if (/\/login/.test(location.pathname) && location.host.includes('spotify')) return { login: location.href };
+            if (location.host.includes('google') && document.querySelector('input[type=password], input[type=email]')?.offsetParent) return { login: location.href };
+            const sp = document.querySelector('[data-testid="auth-accept"]'); if (vis(sp)) return { click: tag(sp), what: 'spotify agree' };
+            const acct = document.querySelector('[data-identifier], div[data-authuser]'); if (vis(acct)) return { click: tag(acct), what: 'google account' };
+            const all = [...document.querySelectorAll('input[type=checkbox]')].find(c => vis(c) && /select all/i.test(c.closest('label,div')?.innerText || '') && !c.checked); if (all) return { click: tag(all), what: 'google select all' };
+            const btn = [...document.querySelectorAll('button, [role=button]')].find(b => vis(b) && /^(continue|allow|agree|accept)$/i.test(b.innerText.trim())); if (btn) return { click: tag(btn), what: 'consent: ' + btn.innerText.trim() };
+            return { none: location.href };
+          }).catch(e => ({ err: e.message }));
+          log.push(sel);
+          if (sel.login) fail(CODES.GATE_FAILED, `${key} OAuth popup wants a sign-in (${sel.login}); sign in once in the profile (see SKILL.md, Sign-ins)`, { log });
+          if (sel.click) { step(`hypeddit: ${key} OAuth ${sel.what}`); await p.click(sel.click).catch(() => {}); await sleep(2000); }
+        }
+        await sleep(1000);
+      }
+      fail(CODES.GATE_CHANGED, `${key} slide did not move on within 90s of the OAuth connect`, { log: log.slice(-10) });
+    };
     await stripPopups();
 
     // State machine: look at what is visible, act, repeat. Copes with any number
@@ -142,7 +195,9 @@ export default {
           const a = [...sl.querySelectorAll('a.hype-btn-social')].find(a => a.offsetParent && !/jumpGate/.test(a.getAttribute('onclick') || '') && !a.classList.contains('gate-dl-clicked'));
           a.classList.add('gate-dl-clicked'); a.id ||= 'gate-dl-task-' + Math.random().toString(36).slice(2); return '#' + a.id;
         }, s.active);
-        await page.click(sel); await sleep(800); continue;
+        await page.click(sel); await sleep(800);
+        if (/^#login_to_/.test(sel)) { await sleep(1500); await approveOAuth(s.active); }
+        continue;
       }
       if (s.optionalSkip) {
         step(`hypeddit: skip optional step (#${s.optionalSkip})`); await page.click('#' + s.optionalSkip); await sleep(1200); continue;

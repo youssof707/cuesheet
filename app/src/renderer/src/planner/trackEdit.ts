@@ -4,7 +4,7 @@ import { appendAt, autoEditName, barPhase, copySections, cutAt, duplicateSection
 export { autoEditName, cleanTrackName } from "@shared/trackEdit";
 import { trackBeats, type Clip, type EditExportRequest, type PlannerTrack } from "@shared/planner";
 import { autoEdit, clipsEdit, cuesForEdit, swapInEdit, type AutoLink } from "@shared/cdj";
-import { alignPoint, BEAT_GRID_MIN_PX, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, refreshCues } from "./actions";
+import { addToRekordbox, alignPoint, BEAT_GRID_MIN_PX, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, refreshCues } from "./actions";
 import { playEditPreview, stopEditPreview } from "./editPlayer";
 import { exportingTo, reconcileMedia } from "./media";
 import { errorText, isCueStep, newId, runCueStep, store, toast, type CueStep, type EditReplace, type EditSnap, type TrackEditUi } from "./store";
@@ -248,6 +248,8 @@ export function quickEditSelectedClips(): boolean {
 		const cues = editCuesOf(tracks, sections);
 		const job = window.api.exportEdit({ ...exportRequest(tracks, sections), outPath: file }).then(async () => {
 			await window.api.editCues(file, cues).catch((err) => toast(`The cues could not be kept: ${errorText(err)}`));
+			// placed before its file was there, so it goes into Rekordbox now, cues and all
+			if (store.get().doc.tracks.some((t) => t.sourcePath === file)) addToRekordbox(file);
 			refreshCues(true);
 		});
 		exportingTo(file, job);
@@ -615,6 +617,7 @@ export async function exportTrackEdit(): Promise<string | null> {
 			} catch (err) {
 				toast(`The edit was exported but not swapped in: ${errorText(err)}`);
 			}
+			if (store.get().doc.tracks.some((t) => t.sourcePath === r.path)) addToRekordbox(r.path);
 			if (!ed()) return r.path;
 		}
 		// Only the edit as it was exported counts as exported.

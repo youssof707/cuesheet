@@ -101,13 +101,14 @@ export type State = {
 	lastPlacedEnd: number;
 	trackBpmEdit: string | null;
 	pendingProjectBpm: number | null;
+	pendingGridAdjust: string | null; // the clip whose place "Adjust beat grid" is asking to use
 	exportUi: ExportUi | null;
 	menu: MenuUi;
 	toast: string | null;
 	toastTone: "error" | "info"; // an error is red; info is a plain note
 	toastGroup: { id: string; name: string } | null; // a group the toast is about: it offers a rename
-	libraryOpen: boolean; // the sidebar: the library, or the kept groups
-	sidebarTab: "library" | "groups";
+	libraryOpen: boolean; // the sidebar: the library, the library tracks in the open set, or the kept groups
+	sidebarTab: "library" | "set" | "groups";
 	groups: ClipGroup[] | null; // the kept groups of clips; null until read
 	libraryPlaylist: string | null; // the Rekordbox playlist the library shows; null for all tracks
 	librarySort: LibrarySort;
@@ -167,6 +168,7 @@ let state: State = {
 	lastPlacedEnd: 0,
 	trackBpmEdit: null,
 	pendingProjectBpm: null,
+	pendingGridAdjust: null,
 	exportUi: null,
 	menu: null,
 	toast: null,
@@ -176,7 +178,7 @@ let state: State = {
 	sidebarTab: "library",
 	groups: null,
 	libraryPlaylist: null,
-	librarySort: { by: "number", down: false },
+	librarySort: { by: "number", down: true },
 	libraryFilter: NO_FILTER,
 	tagMode: false,
 	quickTags: [],

@@ -1,6 +1,6 @@
 // The app's tags on one library track (Rekordbox My Tags in a category of the app's own):
 // pick from the tags there are, make a new one by typing its name, and take tags off.
-// Nothing is written until Save, and then in one go.
+// Adding a tag writes it and closes the modal; taking tags off waits for Save.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RekordboxTag, RekordboxTrack, TagChangeResult } from "@shared/planner";
 import { Modal } from "./Panels";
@@ -54,26 +54,25 @@ export function TagModal({ track, title, artist, tags, canTag, onClose, onSaved 
 	const pick = (l: Line): void => {
 		if (!canTag) return;
 		if (l.kind === "create") return create();
-		if (l.kind === "tag") setChosen((c) => (c.includes(l.id) ? c.filter((x) => x !== l.id) : [...c, l.id]));
+		// adding a tag writes it and closes; taking one off waits for Save
+		if (l.kind === "tag" && !chosen.includes(l.id)) return void save([...chosen, l.id], made);
+		if (l.kind === "tag") setChosen((c) => c.filter((x) => x !== l.id));
 		else setMade((m) => m.filter((_, j) => j !== l.index));
 		input.current?.focus();
 	};
 	const create = (): void => {
 		if (!canCreate) return;
-		setMade((m) => [...m, { name }]);
-		setQuery("");
-		setAt(-1);
-		input.current?.focus();
+		void save(chosen, [...made, { name }]);
 	};
 
 	const changed = made.length > 0 || chosen.length !== track.tags.filter((id) => byId.has(id)).length || chosen.some((id) => !track.tags.includes(id));
-	const save = async (): Promise<void> => {
+	const save = async (keep: string[] = chosen, create: NewTag[] = made): Promise<void> => {
 		if (saving) return;
-		if (!changed) return onClose();
+		if (keep === chosen && create === made && !changed) return onClose();
 		setSaving(true);
 		setError(null);
 		try {
-			const r = await window.api.setTrackTags({ contentId: track.id, keep: chosen, create: made });
+			const r = await window.api.setTrackTags({ contentId: track.id, keep, create });
 			onSaved(r);
 			onClose();
 		} catch (e) {

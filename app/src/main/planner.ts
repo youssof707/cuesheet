@@ -1,7 +1,7 @@
 // Main-process side of the set planner: import, stretch cache, export, and the stored sets.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, shell, type MenuItemConstructorOptions } from "electron";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { parseWavHeader, plainPcmFrames } from "./audio/wav";
 import type { Task } from "./audio/worker";
 import { dataRoot } from "./paths";
 import { exportDir } from "./settings";
-import { cuesAfter, databaseStamp, type NewTrack, datKey, findAnalysisRoot, findDatabase, nameKey, newCueRow, parseAnlz, type CueChangeJob, type CueChangeResult, type CueLibrary, type LibraryEntry, type RekordboxMatch } from "./rekordbox";
+import { cuesAfter, databaseStamp, type GridSnapshot, type NewTrack, datKey, findAnalysisRoot, findDatabase, nameKey, newCueRow, parseAnlz, type CueChangeJob, type CueChangeResult, type CueLibrary, type LibraryEntry, type RekordboxMatch } from "./rekordbox";
 
 const AUDIO_EXT = ["mp3", "wav", "aif", "aiff", "flac", "m4a", "aac", "ogg", "caf", "mp4", "alac"];
 
@@ -222,9 +222,11 @@ function saveMatch(key: string, match: RekordboxMatch): void {
 
 const analysesStamp = (list: LibraryEntry[] | undefined): string => (list ?? []).map((e) => `${e.dat}|${e.mtimeMs}`).join("\n");
 
+const matchKey = (sourcePath: string, candidates: LibraryEntry[]): string => `${sourceHash(sourcePath)}-${createHash("sha1").update(analysesStamp(candidates)).digest("hex").slice(0, 16)}`;
+
 // Lines the file's audio up against each analysis that carries its name.
 function matchRekordbox(sourcePath: string, candidates: LibraryEntry[]): Promise<RekordboxMatch | null> {
-	const key = `${sourceHash(sourcePath)}-${createHash("sha1").update(analysesStamp(candidates)).digest("hex").slice(0, 16)}`;
+	const key = matchKey(sourcePath, candidates);
 	let p = rekordboxMatches.get(key);
 	if (!p) {
 		const saved = savedMatches[key];
@@ -411,6 +413,56 @@ function applyCues(sourcePath: string, remove: string[], insert: CueRow[]): Prom
 	return changeCues(sourcePath, () => ({ remove: ids(remove), clear: [], insert: Array.isArray(insert) ? insert : [] }));
 }
 
+// ---- beat grids ----------------------------------------------------------------------
+// "Adjust beat grid" writes the grid a track has here into Rekordbox: an even grid at this
+// BPM with a bar line at `downbeatSec` (on our clock). Each change keeps what Rekordbox had,
+// by an id the renderer holds for undo.
+
+let gridBackupDir = "";
+const gridSnapshots = new Map<string, GridSnapshot>();
+
+async function setRekordboxGrid(sourcePath: string, bpm: number, downbeatSec: number, durationSec: number): Promise<string> {
+	if (![bpm, downbeatSec, durationSec].every(Number.isFinite)) throw new Error("That is not a beat grid");
+	const dbPath = rekordboxDb;
+	const m = dbPath ? await rekordboxMatch(sourcePath, false) : null;
+	if (!dbPath || !m) throw new Error("This track is not in Rekordbox");
+	await loadCues();
+	const snap = await inCueTurn(async () => {
+		const content = cueLibrary.contents[datKey(m.dat)];
+		if (!content) throw new Error("This track is not in Rekordbox");
+		const bin = sqlcipherPath();
+		if (!fs.existsSync(bin)) throw new Error("Rekordbox cannot be changed from this build of the app");
+		const change = { dat: m.dat, contentId: content.id, bpm, downbeatMs: (downbeatSec + m.shiftSec) * 1000, lengthMs: (durationSec + m.shiftSec) * 1000 };
+		return runWorker<GridSnapshot>({ type: "rekordbox-grid-change", job: { bin, dbPath, backupDir: gridBackupDir, change } }, () => {});
+	});
+	await gridChanged(sourcePath, { ...m, bpm, downbeatSec });
+	const id = randomUUID();
+	gridSnapshots.set(id, snap);
+	return id;
+}
+
+async function restoreRekordboxGrid(sourcePath: string, id: string): Promise<void> {
+	const snap = gridSnapshots.get(id);
+	const dbPath = rekordboxDb;
+	if (!snap || !dbPath) throw new Error("The earlier grid is no longer known");
+	await inCueTurn(() => runWorker({ type: "rekordbox-grid-restore", job: { bin: sqlcipherPath(), dbPath, snap } }, () => {}));
+	gridSnapshots.delete(id);
+	await gridChanged(sourcePath, null);
+}
+
+// The analysis files changed: read them again, and remember the file's new grid so it is not
+// matched all over again.
+async function gridChanged(sourcePath: string, match: RekordboxMatch | null): Promise<void> {
+	await scanRekordbox();
+	const list = rekordboxIndex.get(nameKey(path.basename(sourcePath)));
+	if (match && list) {
+		const key = matchKey(sourcePath, list);
+		rekordboxMatches.set(key, Promise.resolve(match));
+		saveMatch(key, match);
+	}
+	send("rekordbox:changed", null);
+}
+
 // ---- automatic edits ------------------------------------------------------------------
 // An automatic edit (playlist mode) takes its track's place in the set, and the cues the
 // track had on the timeline go onto the new file. Rekordbox has no row for the file until it
@@ -495,11 +547,12 @@ let library: RekordboxLibrary | null = null;
 let libraryStamp = "";
 let libraryLoad: Promise<void> | null = null;
 
-async function rekordboxLibrary(): Promise<RekordboxLibrary | null> {
+// Forced (the library panel's refresh button), it is read again even when the database looks unchanged.
+async function rekordboxLibrary(force = false): Promise<RekordboxLibrary | null> {
 	if (!rekordboxDb) return null;
 	const dbPath = rekordboxDb;
 	const stamp = databaseStamp(dbPath);
-	if (stamp !== libraryStamp || !library) {
+	if (force || stamp !== libraryStamp || !library) {
 		libraryLoad ??= runWorker<RekordboxLibrary>({ type: "rekordbox-library", job: { dbPath } }, () => {})
 			.then((read) => {
 				library = read;
@@ -664,22 +717,43 @@ async function syncSetPlaylist(setId: string, paths: string[]): Promise<string[]
 	const lib = await rekordboxLibrary();
 	if (!lib?.playlists.some((p) => p.id === own)) throw new Error("This playlist is no longer in Rekordbox");
 	const wanted = cleanPaths(paths);
-	const { missing } = await contentIdsOf(lib, wanted);
-	// an edit made here takes the cues waiting for it along
-	const adding = missing.map(newTrackOf).filter((t): t is NewTrack => t !== null).map((t) => (pendingCues[t.path] ? { ...t, cues: pendingCues[t.path] } : t));
-	const gone = missing.filter((p) => !adding.some((t) => t.path === p)).map(fileTitle);
+	const { gone, added } = await addMissing(lib, wanted);
 	await inCueTurn(async () => {
 		const { bin, dbPath } = writeBin();
-		const added = adding.length ? await runWorker<Record<string, string>>({ type: "rekordbox-tracks-add", job: { bin, dbPath, tracks: adding } }, () => {}) : {};
-		if (adding.some((t) => t.cues && added[t.path])) {
-			for (const t of adding) if (t.cues && added[t.path]) delete pendingCues[t.path];
-			savePending();
-		}
 		// the order again, with the new tracks where their files are in the set
 		const { ids } = await contentIdsOf(lib, wanted, added);
 		return runWorker<string[]>({ type: "rekordbox-playlist-fill", job: { bin, dbPath, playlistId: own, tracks: ids } }, () => {});
 	});
 	return gone;
+}
+
+// Puts the files Rekordbox does not have yet in its collection. An edit made here takes the
+// cues waiting for it along. Gives back each added file's track id, and the names of the
+// files that could not be added, as they are gone.
+async function addMissing(lib: RekordboxLibrary, wanted: string[]): Promise<{ added: Record<string, string>; gone: string[] }> {
+	const { missing } = await contentIdsOf(lib, wanted);
+	const adding = missing.map(newTrackOf).filter((t): t is NewTrack => t !== null).map((t) => (pendingCues[t.path] ? { ...t, cues: pendingCues[t.path] } : t));
+	const gone = missing.filter((p) => !adding.some((t) => t.path === p)).map(fileTitle);
+	if (!adding.length) return { added: {}, gone };
+	const added = await inCueTurn(async () => {
+		const { bin, dbPath } = writeBin();
+		return runWorker<Record<string, string>>({ type: "rekordbox-tracks-add", job: { bin, dbPath, tracks: adding } }, () => {});
+	});
+	if (adding.some((t) => t.cues && added[t.path])) {
+		for (const t of adding) if (t.cues && added[t.path]) delete pendingCues[t.path];
+		savePending();
+	}
+	send("rekordbox:changed", null);
+	return { added, gone };
+}
+
+// A file put in a set goes into Rekordbox's collection at once, when Rekordbox does not have
+// it. Does nothing without a Rekordbox library or a build that can write to it.
+async function addToRekordbox(paths: string[]): Promise<void> {
+	if (!rekordboxDb || !fs.existsSync(sqlcipherPath())) return;
+	const lib = await rekordboxLibrary();
+	if (!lib) return;
+	await addMissing(lib, cleanPaths(paths));
 }
 
 // The file's beat grid: Rekordbox's when it has analysed the file, otherwise the one an
@@ -1424,6 +1498,7 @@ export function setupPlanner(): void {
 	rekordboxRoot = findRekordboxRoot();
 	rekordboxCache = path.join(base, "rekordbox-cache.json");
 	matchesFile = path.join(base, "rekordbox-matches.json");
+	gridBackupDir = path.join(base, "rekordbox-grid-backups");
 	loadSavedMatches();
 	pendingFile = path.join(base, "pending-cues.json");
 	heldDir = path.join(base, "withdrawn-edits");
@@ -1445,13 +1520,16 @@ export function setupPlanner(): void {
 	ipcMain.handle("planner:edit-restore", (_e, p: string) => restoreEdit(p));
 	ipcMain.handle("planner:cue-add", (_e, p: string, sec: number, kind: number) => addCue(p, sec, kind));
 	ipcMain.handle("planner:cue-delete", (_e, p: string, remove: string[]) => deleteCues(p, remove));
+	ipcMain.handle("planner:grid-set", (_e, p: string, bpm: number, downbeatSec: number, durationSec: number) => setRekordboxGrid(p, bpm, downbeatSec, durationSec));
+	ipcMain.handle("planner:grid-restore", (_e, p: string, id: string) => restoreRekordboxGrid(p, id));
 	ipcMain.handle("planner:cue-apply", (_e, p: string, remove: string[], insert: CueRow[]) => applyCues(p, remove, insert));
-	ipcMain.handle("planner:rekordbox-library", () => rekordboxLibrary());
+	ipcMain.handle("planner:rekordbox-library", (_e, force?: boolean) => rekordboxLibrary(force === true));
 	ipcMain.handle("planner:tags-set", (_e, change: TagChange) => setTrackTags(change));
 	ipcMain.handle("planner:playlist-status", (_e, setId: string, paths: string[]) => playlistStatus(setId, paths));
 	ipcMain.handle("planner:playlist-link", (_e, setId: string, playlistId: string | null) => linkPlaylist(setId, playlistId));
 	ipcMain.handle("planner:playlist-create", (_e, setId: string, name: string) => createSetPlaylist(setId, name));
 	ipcMain.handle("planner:playlist-sync", (_e, setId: string, paths: string[]) => syncSetPlaylist(setId, paths));
+	ipcMain.handle("planner:rekordbox-add", (_e, paths: string[]) => addToRekordbox(paths));
 	// A rendering dropped because the set moved on is not an error: it comes back as null
 	// (the preload turns that into a "cancelled" rejection), so Electron does not log it.
 	const quietCancel = <T>(p: Promise<T>): Promise<T | null> => p.catch((e) => (e instanceof Error && e.message === "cancelled" ? null : Promise.reject(e)));

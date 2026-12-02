@@ -39,6 +39,7 @@ You own a self-healing downloader. The user should never have to think about it:
    - `NO_GATE_FOUND`: look at the track page screenshot or the description.
      - If the link lives somewhere the script doesn't look (comments, the artist's pinned links, a link in the artist bio), extend `SoundCloud.candidateLinks()`.
    - `NOT_LOGGED_IN`: the SoundCloud session has expired. Stop and tell the user they need to sign in once. Only after they say they're ready, run `node gate-dl/tools/cdp.mjs close` and open a visible window with `open -na "Google Chrome" --args --user-data-dir=$HOME/.claude-browser/soundcloud`. When they're done, quit it: `pkill -f claude-browser/soundcloud`. The next script run relaunches headless. This is the ONLY time a window may ever appear.
+   - `PURCHASE_ONLY`: no free download, the track is for sale (`details.beatport` holds the Beatport URL; raised for direct Beatport links and for Hypeddit smart links). Add it to the user's Beatport cart, in the same profile, by driving the page with `tools/cdp.mjs`: on a release page pick the track row matching the SoundCloud title (the button's `aria-label` is "Add track '<title>' (<mix>) by <artist> to cart"), click it, then check the cart (`/cart`) shows it. Never check out or pay. If Beatport shows "Log In", follow the sign-in rule below. List every carted track at the end of the report.
    - `CAPTCHA`: SoundCloud's DataDome flagged the session and every write (follow/like/repost/comment) returns a captcha. Don't retry in a loop, which only makes it worse. Stop the batch and tell the user. Playlist mode already stops on its own. Never solve it in a visible window without asking.
    - `SC_ACTION`, `TRACK`, `DOWNLOAD`, `BAD_FILE`, `BROWSER`, `TIMEOUT`, `INTERNAL`: fix the core lib that owns it.
 4. Rerun the same URL. Repeat until it gives exit 0.
@@ -51,6 +52,14 @@ You own a self-healing downloader. The user should never have to think about it:
    - the gate has been removed.
 
    Report it in one line, including the URL and the code.
+
+## Sign-ins (any site)
+
+Whenever a step needs a login the profile doesn't have (SoundCloud, Beatport, Spotify, Google/YouTube, …), pause: run `node gate-dl/tools/cdp.mjs close`, open a visible window on the same profile with the login pages as tabs (`open -na "Google Chrome" --args --user-data-dir=$HOME/.claude-browser/soundcloud <login urls>`), and tell the user which sites to sign in to. Batch every sign-in the run needs into one window. When they say they're done, `pkill -f claude-browser/soundcloud` and carry on; the next script run relaunches headless.
+
+## Accuracy over pure code
+
+Accuracy matters more than automation. When a gate is a one-off or so irregular that a coded handler would be fragile or guess, drive it yourself with `tools/cdp.mjs` (shots, eval, clicks), and still let the script do the saving where it can (`--gate-url`). Say in the report which tracks were done by hand. Code the gate when the pattern is clear and will recur.
 
 ## Rules for fixes
 
@@ -67,4 +76,4 @@ You own a self-healing downloader. The user should never have to think about it:
 
 ## Report
 
-For each URL, give one line: `✓ <file name> (gate)` or `✗ <url>: <code> (<one-line blocker>)`. Then list any gate utilities you added or changed, one line each. Nothing else.
+For each URL, give one line: `✓ <file name> (gate)`, `🛒 <artist - title> (in Beatport cart)` or `✗ <url>: <code> (<one-line blocker>)`. Then list any gate utilities you added or changed, one line each. End with the Beatport cart: the tracks added this run and the cart link (https://www.beatport.com/cart). Nothing else.
