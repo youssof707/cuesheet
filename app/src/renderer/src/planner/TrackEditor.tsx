@@ -289,7 +289,7 @@ function Editor({ e }: { e: TrackEditUi }) {
 	const phase = barPhase(main);
 	const shownSections = moving ?? e.sections;
 	const shown = useMemo(() => place(shownSections), [shownSections]);
-	const rows = useMemo(() => overlapRows(shownSections, e.sections), [shownSections, e.sections]);
+	const rows = useMemo(() => overlapRows(shownSections, e.sections, e.tracks.length), [shownSections, e.sections, e.tracks.length]);
 	const total = editTotal(e);
 	const view: View = { pxPerBeat: editPx(e), scrollX: e.scrollX, width: e.width };
 	const hues = trackHues(e.tracks, keys);

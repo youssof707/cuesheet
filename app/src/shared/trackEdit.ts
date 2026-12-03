@@ -139,19 +139,24 @@ export function snapBeat(beat: number, lead: number, phase: number, step: number
 	return Math.min(total, Math.max(0, snapped));
 }
 
-// The sections, each with the row it is drawn on (`row`) so overlapping sections never share
-// one. A section stays on the row it has: deleting, cutting or moving others never moves it to
-// another. Only a section without a row, or one that now overlaps another on its row, gets the
-// first free row; when two clash, the one that changed since `prev` is the one that goes.
-export function fixRows(sections: EditSection[], prev: EditSection[] = []): EditSection[] {
+// The sections, each with the row it is drawn on (`row`). Every track has a row of its own, the
+// one of its place among the editor's tracks (`src`), and its sections are always drawn there,
+// so tracks never trade rows. Only where two sections of the same track overlap does one of
+// them go to an extra row, under all the tracks' rows (from `trackCount` on); it keeps that row
+// while the overlap lasts and goes back to its track's row when it ends. When two clash, the one
+// that changed since `prev` is the one that goes.
+export function fixRows(sections: EditSection[], prev: EditSection[] = [], trackCount = 0): EditSection[] {
+	const tracks = Math.max(trackCount, ...sections.map((s) => srcOf(s) + 1));
 	const before = new Set(prev);
-	const order = [...sections].sort((a, b) => Number(before.has(b) && b.row !== undefined) - Number(before.has(a) && a.row !== undefined) || a.atBeat - b.atBeat);
+	// Sections that were already on their track's row stay there first, then other unchanged ones.
+	const rank = (s: EditSection): number => (!before.has(s) || s.row === undefined ? 2 : s.row === srcOf(s) ? 0 : 1);
+	const order = [...sections].sort((a, b) => rank(a) - rank(b) || a.atBeat - b.atBeat);
 	const taken: [number, number][][] = []; // per row: the stretches of the lane its sections cover
 	const free = (row: number, s: Span): boolean => (taken[row] ?? []).every(([a, b]) => s.atBeat + s.lengthBeat <= a + EPS || s.atBeat >= b - EPS);
 	const rowOf = new Map<EditSection, number>();
 	for (const s of order) {
-		let row = s.row !== undefined && free(s.row, s) ? s.row : -1;
-		if (row < 0) for (row = 0; !free(row, s); row++);
+		let row = free(srcOf(s), s) ? srcOf(s) : s.row !== undefined && s.row >= tracks && free(s.row, s) ? s.row : -1;
+		if (row < 0) for (row = tracks; !free(row, s); row++);
 		(taken[row] ??= []).push([s.atBeat, s.atBeat + s.lengthBeat]);
 		rowOf.set(s, row);
 	}
@@ -159,11 +164,12 @@ export function fixRows(sections: EditSection[], prev: EditSection[] = []): Edit
 	return sections.map((s) => (s.row === rowOf.get(s) ? s : { ...s, row: rowOf.get(s)! }));
 }
 
-// For each section, which row it is drawn on and how many rows the whole lane has. Every row is
-// the same height, all along the lane.
-export function overlapRows(sections: EditSection[], prev: EditSection[] = []): Map<string, { row: number; rows: number }> {
-	const fixed = fixRows(sections, prev);
-	const rows = Math.max(1, ...fixed.map((s) => s.row! + 1));
+// For each section, which row it is drawn on and how many rows the whole lane has: one per
+// track (even one with nothing left on the lane), plus any extra ones. Every row is the same
+// height, all along the lane.
+export function overlapRows(sections: EditSection[], prev: EditSection[] = [], trackCount = 0): Map<string, { row: number; rows: number }> {
+	const fixed = fixRows(sections, prev, trackCount);
+	const rows = Math.max(1, trackCount, ...fixed.map((s) => s.row! + 1));
 	return new Map(fixed.map((s) => [s.id, { row: s.row!, rows }]));
 }
 

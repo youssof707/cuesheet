@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { firstBarBeat, LANES, PEAK_BUCKET, SAMPLE_RATE, trackBeats, type Clip, type Cue, type PlannerDoc, type PlannerTrack, type TempoBlock } from "@shared/planner";
+import { LANES, PEAK_BUCKET, SAMPLE_RATE, trackBeats, type Clip, type Cue, type PlannerDoc, type PlannerTrack, type TempoBlock } from "@shared/planner";
 import { cueMarks } from "@shared/cues";
 import { tracksToEdit } from "@shared/cdj";
 import { fadeGain, fitFades } from "@shared/fades";
@@ -529,10 +529,6 @@ function Lanes({ width }: { width: number }) {
 		const minStart = Math.min(...group.map((c) => c.startBeat));
 		const minLane = Math.min(...groupClips.map((c) => c.lane));
 		const maxLane = Math.max(...groupClips.map((c) => c.lane));
-		// A clip from a Rekordbox track is moved by its bar line, not its left edge, so its
-		// beats stay on the grid however the clip has been trimmed or split.
-		const bar = zone === "move" && clip && track ? firstBarBeat(track) : null;
-		const anchor = clip && bar !== null ? clip.startBeat - clip.offsetBeat + bar : item.startBeat;
 		let moved = false;
 		// Shift held while dragging the middle: the originals stay and copies are dragged.
 		// The copies keep their ids for the whole drag, as Shift can be pressed or let go.
@@ -545,15 +541,15 @@ function Lanes({ width }: { width: number }) {
 
 		const apply = (ev: PointerEvent): void => {
 			let d = beatAt(ev.clientX) - grabBeat;
-			// Snap the edge being moved (the grabbed item's start, or the trimmed edge) to a beat.
+			// A move goes by whole grid steps, so wherever the user placed the clip against the
+			// grid (Option-drag) is kept. A trimmed edge snaps to a grid line.
+			const step = snapStep(ev);
 			if (zone === "right") d = snap(item.startBeat + item.lengthBeat + d, ev) - (item.startBeat + item.lengthBeat);
-			else d = snap(anchor + d, ev) - anchor;
+			else if (zone === "left") d = snap(item.startBeat + d, ev) - item.startBeat;
+			else if (step) d = Math.round(d / step) * step;
 			if (zone === "move") {
-				if (d < -minStart) {
-					// Against the start of the timeline: the nearest grid position that still fits.
-					const step = bar !== null ? snapStep(ev) : 0;
-					d = step ? Math.ceil((anchor - minStart) / step - 1e-9) * step - anchor : -minStart;
-				}
+				// Against the start of the timeline: the furthest whole-step move that still fits.
+				if (d < -minStart) d = step ? Math.ceil(-minStart / step - 1e-9) * step : -minStart;
 				// Clips can change lanes when a clip is grabbed; tempo changes stay in their lane.
 				const dl = isTempo || groupClips.length === 0 ? 0 : Math.min(LANES - 1 - maxLane, Math.max(-minLane, laneAt(ev.clientY) - item.lane));
 				copying = copyLocked || ev.shiftKey;

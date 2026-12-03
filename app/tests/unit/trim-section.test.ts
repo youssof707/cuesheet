@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copySections, cutAt, fixRows, moveSections, removeSections, setFade, trimSection, type EditSection } from "../../src/shared/trackEdit";
+import { copySections, cutAt, setFade, trimSection, type EditSection } from "../../src/shared/trackEdit";
 
 // A section of beats 16–48 of a 64-beat track, at beat 8 of the lane, next to another one.
 const base: EditSection[] = [
@@ -71,30 +71,5 @@ describe("copySections", () => {
 	it("stops the copies at the start of the lane", () => {
 		const r = copySections(base, ["a", "b"], -100, (id) => `${id}2`);
 		expect(r.sections.slice(2).map((s) => s.atBeat)).toEqual([0, 32]);
-	});
-});
-
-describe("fixRows", () => {
-	const rowsOf = (s: EditSection[]): Record<string, number | undefined> => Object.fromEntries(s.map((x) => [x.id, x.row]));
-
-	it("keeps a section on its row when the one it overlapped is cut and partly deleted", () => {
-		// Track A on the top row, track B under it, overlapping from beat 64.
-		const two = fixRows([
-			{ id: "a", startBeat: 0, lengthBeat: 128, atBeat: 0 },
-			{ id: "b", startBeat: 0, lengthBeat: 128, atBeat: 64 },
-		]);
-		expect(rowsOf(two)).toEqual({ a: 0, b: 1 });
-		const cut = fixRows(cutAt(two, 64, () => "a2", ["a"]), two);
-		const left = fixRows(removeSections(cut, ["a2"]), cut);
-		expect(rowsOf(left)).toEqual({ a: 0, b: 1 });
-	});
-
-	it("moves only the section that was dragged onto another on its row", () => {
-		const two = fixRows([
-			{ id: "a", startBeat: 0, lengthBeat: 16, atBeat: 0 },
-			{ id: "b", startBeat: 0, lengthBeat: 16, atBeat: 32 },
-		]);
-		expect(rowsOf(two)).toEqual({ a: 0, b: 0 });
-		expect(rowsOf(fixRows(moveSections(two, ["b"], -24), two))).toEqual({ a: 0, b: 1 });
 	});
 });

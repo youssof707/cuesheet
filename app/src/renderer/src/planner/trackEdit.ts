@@ -86,7 +86,7 @@ function commit(change: Partial<EditSnap>, more: Partial<TrackEditUi> = {}): voi
 	const e = ed();
 	if (!e) return;
 	const snap: EditSnap = { ...snapOf(e), ...change };
-	if (change.sections) snap.sections = fixRows(change.sections, e.sections);
+	if (change.sections) snap.sections = fixRows(change.sections, e.sections, snap.tracks.length);
 	if (snap.tracks === e.tracks && snap.sections === e.sections) return;
 	stopEditPreview();
 	show({ ...e, ...snap, past: [...e.past, snapOf(e)].slice(-HISTORY), future: [], exported: snap.sections === e.sections ? e.exported : null, error: null, playing: false, ...more }, e);
@@ -99,7 +99,7 @@ function openWith(tracks: PlannerTrack[], sections: EditSection[], more: Partial
 	store.set({
 		editFocus: true,
 		lastEdit: null,
-		trackEdit: { tracks, sections: fixRows(sections), past: [], future: [], selection: [], cursorBeat: leadBeat(tracks[0]), bpm: tracks[0].bpm, pxPerBeat: 0, scrollX: 0, width: store.get().trackEdit?.width ?? 800, playing: false, exporting: false, exported: null, error: null, ...more },
+		trackEdit: { tracks, sections: fixRows(sections, [], tracks.length), past: [], future: [], selection: [], cursorBeat: leadBeat(tracks[0]), bpm: tracks[0].bpm, pxPerBeat: 0, scrollX: 0, width: store.get().trackEdit?.width ?? 800, playing: false, exporting: false, exported: null, error: null, ...more },
 	});
 	// A track that is not in the set gets its audio (waveform and preview) all the same.
 	reconcileMedia(store.get().doc);
