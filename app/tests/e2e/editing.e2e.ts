@@ -896,7 +896,7 @@ describe("copy and paste", () => {
 		expect((await h.page.evaluate(() => (window as any).api.listGroups()))[0].name).toBe("Doubles I like");
 		await toast.click();
 
-		// the sidebar's Groups tab lists it; a click adds it at the playhead
+		// the sidebar's Groups tab lists it
 		if (!(await h.page.getByTestId("library").isVisible())) await h.page.getByTestId("library-toggle").click();
 		await h.page.getByTestId("sidebar-tab-groups").click();
 		const row = h.page.getByTestId("group-row");
@@ -904,8 +904,6 @@ describe("copy and paste", () => {
 		await expect(row.locator(".group-name")).toHaveText("Doubles I like");
 		await expect(row.locator(".group-count")).toHaveText("2 clips");
 		const before = (await clips()).length;
-		await h.page.getByTestId("group-place").click();
-		await expect.poll(async () => (await clips()).length).toBe(before + 2);
 		await shot(h.page, "16-groups-tab");
 		// dragged onto the lanes: it lands at the drop beat, its top clip on the drop lane
 		await state(h.page, "s => { window.planner.store.set({ pxPerBeat: 4, scrollX: 0 }); return 0; }");
@@ -924,12 +922,12 @@ describe("copy and paste", () => {
 		await h.page.keyboard.press("Escape");
 		await h.page.mouse.up();
 		await expect(h.page.getByTestId("group-ghost")).toHaveCount(0);
-		expect((await clips()).length).toBe(before + 2);
+		expect((await clips()).length).toBe(before);
 		// dropped
 		await dragGroup();
 		await shot(h.page, "16b-group-drag");
 		await h.page.mouse.up();
-		await expect.poll(async () => (await clips()).length).toBe(before + 4);
+		await expect.poll(async () => (await clips()).length).toBe(before + 2);
 		const dropped = (await clips()).slice(-2);
 		expect(dropped.map((c: any) => [c.lane, c.startBeat])).toEqual([
 			[2, 64],

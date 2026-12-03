@@ -10,6 +10,18 @@ import { normalizeDoc } from "@shared/renderings";
 
 // Playlist mode stays on or off across launches.
 export const PLAYLIST_KEY = "planner.playlistMode";
+// So do tag editor mode and the tags picked for it.
+export const TAG_MODE_KEY = "planner.tagMode";
+export const QUICK_TAGS_KEY = "planner.quickTags";
+
+function savedQuickTags(): string[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem(QUICK_TAGS_KEY) ?? "[]");
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
 
 // A dropped file on its way to the timeline: either waiting for its BPM to be typed
 // (`probe`), or with everything known already (`track`) and only waiting its turn behind one
@@ -20,8 +32,9 @@ export type ImportItem = { lane: number; beat: number | null; edit?: boolean } &
 export type ExportUi = { phase: "options" } | { phase: "running"; stage: string; pct: number } | { phase: "done"; result: ExportResult } | { phase: "error"; message: string };
 
 // A place on a track that was right-clicked: the file, the beat line nearest to it (in
-// seconds into the file), and the cues under the pointer. `edit`: it was in the track editor.
-export type CueSpot = { path: string; sec: number; hits: Cue[]; edit: boolean };
+// seconds into the file), the track's BPM, and the cues under the pointer. `edit`: it was in
+// the track editor.
+export type CueSpot = { path: string; sec: number; bpm: number; hits: Cue[]; edit: boolean };
 
 // The right-click menu: for a clip, for a place on a track, or on the timeline both.
 // `sectionId`: a section of the track editor was right-clicked.
@@ -180,8 +193,8 @@ let state: State = {
 	libraryPlaylist: null,
 	librarySort: { by: "number", down: true },
 	libraryFilter: NO_FILTER,
-	tagMode: false,
-	quickTags: [],
+	tagMode: localStorage.getItem(TAG_MODE_KEY) === "1",
+	quickTags: savedQuickTags(),
 	starred: [],
 	trackKeys: {},
 	loaded: false,

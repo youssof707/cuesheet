@@ -8,7 +8,7 @@ import { startLibraryDrag } from "./libraryDrag";
 import { libraryPreviewAt, playLibraryPreview, stopLibraryPreview, useLibraryPreview } from "./libraryPreview";
 import { hueVars, keyHue } from "./Timeline";
 import { setTrackKeys } from "./trackKeys";
-import { NO_FILTER, store, useStore, type LibraryFilter, type LibrarySort } from "./store";
+import { NO_FILTER, QUICK_TAGS_KEY, store, TAG_MODE_KEY, useStore, type LibraryFilter, type LibrarySort } from "./store";
 import { TagModal } from "./TagModal";
 import { Groups } from "./Groups";
 import { plain } from "./text";
@@ -259,7 +259,11 @@ const bpmOf = (text: string): number | null => {
 function FilterButton({ filter, tags, canTag }: { filter: LibraryFilter; tags: RekordboxTag[]; canTag: boolean }) {
 	const tagMode = useStore((s) => s.tagMode);
 	const quickTags = useStore((s) => s.quickTags);
-	const pickQuick = (id: string): void => store.set({ quickTags: quickTags.includes(id) ? quickTags.filter((x) => x !== id) : [...quickTags, id] });
+	const pickQuick = (id: string): void => {
+		const next = quickTags.includes(id) ? quickTags.filter((x) => x !== id) : [...quickTags, id];
+		store.set({ quickTags: next });
+		localStorage.setItem(QUICK_TAGS_KEY, JSON.stringify(next));
+	};
 	const [open, setOpen] = useState(false);
 	const [min, setMin] = useState("");
 	const [max, setMax] = useState("");
@@ -372,7 +376,10 @@ function FilterButton({ filter, tags, canTag }: { filter: LibraryFilter; tags: R
 						<div className="filter-tagmode">
 							<label className="switch small">
 								<span>Tag editor mode</span>
-								<button role="switch" aria-checked={tagMode} className={`switch-track${tagMode ? " on" : ""}`} data-testid="tag-mode" onClick={() => store.set({ tagMode: !tagMode })}>
+								<button role="switch" aria-checked={tagMode} className={`switch-track${tagMode ? " on" : ""}`} data-testid="tag-mode" onClick={() => {
+									store.set({ tagMode: !tagMode });
+									localStorage.setItem(TAG_MODE_KEY, tagMode ? "0" : "1");
+								}}>
 									<span className="switch-knob" />
 								</button>
 							</label>

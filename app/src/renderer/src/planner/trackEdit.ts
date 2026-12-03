@@ -568,6 +568,45 @@ export function editSetBpm(bpm: number): void {
 	reconcileMedia(store.get().doc);
 }
 
+// The grids Rekordbox has now for the editor's tracks, by file. Each section stays on the same
+// audio at the same place, as refreshTrackGrids keeps the set's clips; the undo steps get the
+// new grids too, so undo never brings an old grid back.
+export function editTakeGrids(grids: Map<string, { bpm: number; downbeatSec: number }>): void {
+	const e = ed();
+	if (!e) return;
+	const regrid = (snap: EditSnap): EditSnap => {
+		let changed = false;
+		const k = snap.tracks.map(() => 1); // new BPM / old BPM, by track
+		const tracks = snap.tracks.map((t, i) => {
+			const grid = grids.get(t.sourcePath);
+			if (!grid) return t;
+			const sameBpm = Math.abs(t.bpm - grid.bpm) < 1e-6;
+			if (sameBpm && t.downbeatSec === grid.downbeatSec) return t;
+			changed = true;
+			if (!sameBpm) k[i] = grid.bpm / t.bpm;
+			return { ...t, bpm: sameBpm ? t.bpm : grid.bpm, downbeatSec: grid.downbeatSec };
+		});
+		if (!changed) return snap;
+		// Beats of a track scale with its BPM; places on the lane with the first track's.
+		const sections = snap.sections.map((s) => {
+			const ks = k[srcOf(s)] ?? 1;
+			if (ks === 1 && k[0] === 1) return s;
+			const out: EditSection = { ...s, startBeat: s.startBeat * ks, lengthBeat: s.lengthBeat * ks, atBeat: s.atBeat * k[0] };
+			if (s.fadeInBeat !== undefined) out.fadeInBeat = s.fadeInBeat * ks;
+			if (s.fadeOutBeat !== undefined) out.fadeOutBeat = s.fadeOutBeat * ks;
+			return out;
+		});
+		return { tracks, sections };
+	};
+	const now = regrid(e);
+	if (now.tracks === e.tracks) return;
+	const step = (x: EditSnap | CueStep): EditSnap | CueStep => (isCueStep(x) ? x : regrid(x));
+	const k0 = now.tracks[0].bpm / e.tracks[0].bpm;
+	const bpm = Math.abs(e.bpm - e.tracks[0].bpm) < 1e-9 ? now.tracks[0].bpm : e.bpm;
+	stopEditPreview();
+	show({ ...e, ...now, past: e.past.map(step), future: e.future.map(step), cursorBeat: e.cursorBeat * k0, bpm, exported: null, playing: false }, e);
+}
+
 export function editZoom(factor: number, anchorPx?: number): void {
 	const e = ed();
 	if (!e) return;

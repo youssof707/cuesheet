@@ -4,7 +4,7 @@ import type { PlannerDoc } from "@shared/planner";
 import { TempoMap, isFlat, snapBpm } from "@shared/tempo";
 import { adjustTrackGrid, alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, groupSelection, renameGroup, selectedClipCount, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
 import { PlaylistToggle } from "./PlaylistMode";
-import { addCue, deleteCue, waitForHotCue } from "./cues";
+import { barsBefore, addCue, addMemoryCueBefore, deleteCue, memoryCueBefore, waitForHotCue } from "./cues";
 import { engine } from "./engine";
 import { mediaFor, retryMedia, tempoProgress, workingCount } from "./media";
 import { keepToast, store, useStore } from "./store";
@@ -635,6 +635,9 @@ export function ClipMenu() {
 	const toEdit = !!track && playlistMode && tracksToEdit(doc).has(track.id);
 	// Two or more clips selected, this one among them: they can be kept as a group.
 	const grouping = !!clip && selection.includes(clip.id) && selectedClipCount() > 1;
+	// A cue was right-clicked: a memory cue can go some bars before it (one item for the hot
+	// cues on that line, one for the memory cue).
+	const beforeFrom = [spot?.hits.find((c) => c.kind > 0), spot?.hits.find((c) => c.kind === 0)].filter((c) => c !== undefined);
 	const item = (label: string, fn: () => void, opts: { disabled?: boolean; hint?: string; testId?: string; key?: string } = {}): ReactNode => (
 		<button
 			key={opts.key ?? label}
@@ -681,12 +684,17 @@ export function ClipMenu() {
 	const cueItems = (): ReactNode => {
 		if (!spot) return null;
 		const canEdit = cueEdit[spot.path] ?? false;
-		const taken = (cues[spot.path] ?? []).some((c) => c.kind === 0 && sameMoment(c.sec, spot.sec));
+		const memoryAt = (sec: number): boolean => (cues[spot.path] ?? []).some((c) => c.kind === 0 && sameMoment(c.sec, sec));
+		const taken = memoryAt(spot.sec);
 		return (
 			<>
 				{(clip || sectionIds) && <hr />}
 				{spot.hits.map((c) => item(`Delete ${cueName(c)}`, () => deleteCue(spot, c.id), { disabled: !canEdit, testId: `menu-cue-delete-${c.kind}`, key: c.id }))}
 				{item("Add memory cue", () => addCue(spot, 0), { disabled: !canEdit || taken, testId: "menu-cue-memory" })}
+				{beforeFrom.map((c) => {
+					const sec = memoryCueBefore(spot, c);
+					return item(`Add memory cue ${barsBefore(c)} bars before`, () => addMemoryCueBefore(spot, c), { disabled: !canEdit || sec < 0 || memoryAt(sec), testId: `menu-cue-memory-before-${c.kind > 0 ? "hot" : "memory"}`, key: `before-${c.id}` });
+				})}
 				{item("Add hot cue…", () => waitForHotCue(spot), { disabled: !canEdit, hint: "A–H", testId: "menu-cue-hot" })}
 			</>
 		);
@@ -696,7 +704,7 @@ export function ClipMenu() {
 		const ids = sectionIds;
 		return item("Align to grid", () => editAlignToGrid(ids), { disabled: !editCanAlign(ids), testId: "menu-edit-align" });
 	};
-	const count = (clip ? 10 + (toEdit ? 1 : 0) + (grouping ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length : 0);
+	const count = (clip ? 10 + (toEdit ? 1 : 0) + (grouping ? 1 : 0) : 0) + (sectionIds ? 1 : 0) + (spot ? 2 + spot.hits.length + beforeFrom.length : 0);
 	const x = Math.min(menu.x, window.innerWidth - 230);
 	const y = Math.max(0, Math.min(menu.y, window.innerHeight - 20 - count * 31));
 	return (
