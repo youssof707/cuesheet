@@ -287,7 +287,7 @@ export function nudgeSelection(dir: -1 | 1): void {
 	});
 }
 
-// ⌘↑ ⌘↓: moves the selected clips one lane up or down (overlap is fine). If any selected clip
+// ⌘↑ ⌘↓ (or ⇧↑ ⇧↓): moves the selected clips one lane up or down (overlap is fine). If any selected clip
 // is already in the top or bottom lane, nothing moves.
 export function moveSelectionLanes(dir: -1 | 1): void {
 	const s = store.get();

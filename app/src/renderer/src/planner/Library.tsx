@@ -834,12 +834,14 @@ export function Library() {
 		return sorted(words.length || on ? rows.filter((r) => words.every((w) => r.text.includes(w)) && (!on || passes(r.track, filter))) : rows, sort);
 	}, [rows, query, sort, filter]);
 
-	// The starred tracks that are in the library, in the order they were starred.
+	// The starred tracks that are in the library, in the list's order; by number, that is the
+	// order they were starred.
 	const starredTracks = useMemo(() => {
 		if (!library) return [];
 		const byPath = new Map(library.tracks.filter((t) => t.available).map((t) => [t.path, t]));
-		return starred.flatMap((p) => byPath.get(p) ?? []);
-	}, [library, starred]);
+		const found = starred.flatMap((p) => byPath.get(p) ?? []);
+		return sorted(found.map((t, i) => ({ track: t, no: i + 1, text: "" })), sort).map((r) => r.track);
+	}, [library, starred, sort]);
 
 	const ready = !!library && tab !== "groups";
 	useLayoutEffect(() => {

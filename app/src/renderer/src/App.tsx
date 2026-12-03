@@ -174,6 +174,8 @@ function shortcut(e: KeyboardEvent): string | null {
 		if (k === "arrowright") return "slide-right";
 		return null;
 	}
+	if (k === "arrowup" && e.shiftKey) return "lane-up";
+	if (k === "arrowdown" && e.shiftKey) return "lane-down";
 	if (e.code === "Space") return "toggle";
 	if (k === "backspace" || k === "delete") return "delete";
 	if (k === "c") return "cue";
