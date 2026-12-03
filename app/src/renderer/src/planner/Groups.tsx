@@ -1,7 +1,7 @@
-// The Groups tab of the sidebar: the kept groups of clips, for every set. A click puts one into
-// the set at the playhead, a drag puts it where it is dropped; the pencil beside it renames it.
-import { useEffect, useRef, useState } from "react";
-import { deleteGroup, loadGroups, placeGroup, renameGroup } from "./actions";
+// The Groups tab of the sidebar: the kept groups of clips, for every set. A drag puts one into
+// the set where it is dropped (a plain click does nothing); the pencil beside it renames it.
+import { useEffect, useState } from "react";
+import { deleteGroup, loadGroups, renameGroup } from "./actions";
 import { ConfirmButton } from "./ConfirmButton";
 import { startGroupDrag } from "./libraryDrag";
 import { NameEdit } from "./Panels";
@@ -10,8 +10,6 @@ import { useStore } from "./store";
 export function Groups() {
 	const groups = useStore((s) => s.groups);
 	const [renaming, setRenaming] = useState<string | null>(null);
-	// Set when a press turned into a drag, so the click that ends it does not also place it.
-	const dragged = useRef(false);
 	// Read each time the tab opens, so groups kept from another window are there.
 	useEffect(loadGroups, []);
 	if (!groups) return null;
@@ -38,14 +36,7 @@ export function Groups() {
 						<button
 							className="group-place"
 							data-testid="group-place"
-							onPointerDown={(e) => {
-								dragged.current = false;
-								startGroupDrag(e, g, () => (dragged.current = true));
-							}}
-							onClick={() => {
-								if (!dragged.current) placeGroup(g);
-								dragged.current = false;
-							}}
+							onPointerDown={(e) => startGroupDrag(e, g, () => {})}
 						>
 							<span className="group-name">{g.name}</span>
 							<span className="group-count">{g.snippet.clips.length} clips</span>

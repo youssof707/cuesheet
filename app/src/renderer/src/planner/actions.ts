@@ -5,7 +5,7 @@ import { fitFades } from "@shared/fades";
 import { groupName, moveToLane, parseSnippet, pasteSnippet, snippetOf, type ClipGroup, type Snippet } from "@shared/clipboard";
 import { blocksToPoints } from "@shared/tempo";
 import { stopEditPreview } from "./editPlayer";
-import { openTrackEditWith } from "./trackEdit";
+import { editTakeGrids, openTrackEditWith } from "./trackEdit";
 import { engine } from "./engine";
 import { forgetMedia, mediaFor, workingCount } from "./media";
 import { errorText, newId, store, toast, type ImportItem, type State } from "./store";
@@ -516,12 +516,14 @@ export function setTrackBpm(trackId: string, bpm: number): void {
 	});
 }
 
-// Takes the grids Rekordbox has now for the set's tracks (after the library is refreshed).
+// Takes the grids Rekordbox has now for the set's tracks and the track editor's (after the
+// library is refreshed, and when a set is opened, so every set gets a grid changed there).
 // No clip moves: a new bar line only changes where "Align to grid" puts the clip, and a new
-// BPM keeps each clip on the same audio at the same place, as setTrackBpm does.
-export async function refreshTrackGrids(): Promise<void> {
+// BPM keeps each clip on the same audio at the same place, as setTrackBpm does. `opened`: the
+// set was just opened, so the new grids are not an undo step.
+export async function refreshTrackGrids(opened = false): Promise<void> {
 	const gen = store.get().setGen;
-	const paths = [...new Set(store.get().doc.tracks.map((t) => t.sourcePath))];
+	const paths = [...new Set([...store.get().doc.tracks, ...(store.get().trackEdit?.tracks ?? [])].map((t) => t.sourcePath))];
 	const grids = new Map<string, { bpm: number; downbeatSec: number }>();
 	for (const p of paths) {
 		try {
@@ -531,8 +533,11 @@ export async function refreshTrackGrids(): Promise<void> {
 			// keeps the grid it has
 		}
 	}
+	if (store.get().setGen !== gen) return;
+	editTakeGrids(grids);
+	// The match may have moved the file against Rekordbox's clock: the cues are read again.
+	refreshCues(true);
 	const s = store.get();
-	if (s.setGen !== gen) return;
 	const scale = new Map<string, number>(); // track id → new BPM / old BPM
 	let changed = false;
 	const tracks = s.doc.tracks.map((t) => {
@@ -549,7 +554,9 @@ export async function refreshTrackGrids(): Promise<void> {
 		const k = scale.get(c.trackId);
 		return k === undefined ? c : fitFades({ ...c, offsetBeat: c.offsetBeat * k, lengthBeat: c.lengthBeat * k, fadeInBeat: (c.fadeInBeat ?? 0) * k, fadeOutBeat: (c.fadeOutBeat ?? 0) * k });
 	});
-	store.commit({ ...s.doc, tracks, clips });
+	const doc = { ...s.doc, tracks, clips };
+	if (opened) store.set({ doc, rev: s.rev + 1 });
+	else store.commit(doc);
 }
 
 // "Adjust beat grid": the track's bar lines move onto the set's bars where this clip sits,
@@ -803,6 +810,7 @@ export async function openSet(id: string, opts?: { quiet?: boolean }): Promise<v
 		stored = { gen: store.get().setGen, text: "" };
 		store.set({ screen: "editor", pxPerBeat: f.view.pxPerBeat, scrollX: f.view.scrollX, playheadBeat: f.view.playheadBeat, cueBeat: f.view.playheadBeat, starred: f.view.starred ?? [] });
 		rememberOpenSet(f.id);
+		void refreshTrackGrids(true);
 	} catch (e) {
 		if (!opts?.quiet) toast(`Could not open the set: ${errorText(e)}`);
 		void refreshSets();

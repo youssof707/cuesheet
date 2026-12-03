@@ -3,7 +3,7 @@
 // made there.
 
 import { cueMarks, cuesAt, cueSnapBeat, hotCueKind, type CueMark } from "@shared/cues";
-import type { CueChange, PlannerTrack } from "@shared/planner";
+import type { Cue, CueChange, PlannerTrack } from "@shared/planner";
 import { refreshCues } from "./actions";
 import { errorText, setCueRunner, store, toast, type CueSpot, type CueStep } from "./store";
 import { editPushCueStep } from "./trackEdit";
@@ -13,7 +13,19 @@ export { cueMarks, type CueMark };
 // The place on a track that a right-click at `beat` (beats into the track) is about.
 // `within` is the stretch of the track drawn there; cues outside it are not under the pointer.
 export function cueSpot(track: PlannerTrack, marks: CueMark[], beat: number, pxPerBeat: number, edit: boolean, within?: { from: number; to: number }): CueSpot {
-	return { path: track.sourcePath, sec: (cueSnapBeat(track, beat) * 60) / track.bpm, hits: cuesAt(marks, beat, pxPerBeat, within), edit };
+	return { path: track.sourcePath, sec: (cueSnapBeat(track, beat) * 60) / track.bpm, bpm: track.bpm, hits: cuesAt(marks, beat, pxPerBeat, within), edit };
+}
+
+// "Add memory cue N bars before" on a cue: 16 bars before a hot cue, 8 before a memory cue.
+export const barsBefore = (c: Cue): number => (c.kind > 0 ? 16 : 8);
+
+// Where that memory cue goes, in seconds into the file (below 0 when the track is too short).
+export function memoryCueBefore(spot: CueSpot, cue: Cue): number {
+	return cue.sec - (barsBefore(cue) * 4 * 60) / spot.bpm;
+}
+
+export function addMemoryCueBefore(spot: CueSpot, cue: Cue): void {
+	addCue({ ...spot, sec: memoryCueBefore(spot, cue) }, 0);
 }
 
 // Changes go to Rekordbox one after the other, in the order they were made.

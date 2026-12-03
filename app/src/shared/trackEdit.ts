@@ -80,8 +80,9 @@ export function autoEditName(tracks: PlannerTrack[]): string {
 // The sections that make the same arrangement as clips on the timeline: each clip is a section,
 // where it plays relative to the others. `tracks[src(c)]` is the track a clip is of. Clips' ends
 // are moved to their track's beat lines (a clip that starts in a track's lead-in keeps it), and
-// the first one goes as early on the lane as keeps its bar lines on the result's.
-export function clipSections<C extends { startBeat: number; offsetBeat: number; lengthBeat: number }>(t: PlannerTrack | PlannerTrack[], clips: C[], newId: () => string, src: (c: C) => number = () => 0): { sections: EditSection[]; links: { clip: C; sectionId: string }[] } {
+// the first one goes as early on the lane as keeps its bar lines on the result's. A clip with
+// its bass muted makes a section without its bass.
+export function clipSections<C extends { startBeat: number; offsetBeat: number; lengthBeat: number; lowCut?: boolean }>(t: PlannerTrack | PlannerTrack[], clips: C[], newId: () => string, src: (c: C) => number = () => 0): { sections: EditSection[]; links: { clip: C; sectionId: string }[] } {
 	const tracks = Array.isArray(t) ? t : [t];
 	const links: { clip: C; sectionId: string }[] = [];
 	const out: EditSection[] = [];
@@ -109,6 +110,7 @@ export function clipSections<C extends { startBeat: number; offsetBeat: number; 
 		const id = newId();
 		const section: EditSection = { id, startBeat: from, lengthBeat: to - from, atBeat: Math.max(0, anchor.at + Math.round(time - anchor.time) - (ref - from)) };
 		if (i > 0) section.src = i;
+		if (c.lowCut) section.lowCut = true;
 		out.push(section);
 		links.push({ clip: c, sectionId: id });
 	}
