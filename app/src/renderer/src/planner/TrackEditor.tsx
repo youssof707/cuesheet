@@ -62,10 +62,13 @@ function Block({ outBeat, lengthBeat, startBeat, view, peaks, maxes, marks, hue,
 			)}
 			{marks.map((m) => {
 				// The track's cue points that fall in this stretch of it, and on screen.
+				// One right on the section's start or end colours that edge.
 				const cx = (m.beat - startBeat) * pxPerBeat;
-				if (m.beat < startBeat - 1e-6 || m.beat >= startBeat + lengthBeat - 1e-6 || left + cx < -12 || left + cx > width + 12) return null;
+				const atStart = Math.round(cx) === 0;
+				const atEnd = !atStart && Math.round(cx - lengthBeat * pxPerBeat) === 0;
+				if (m.beat < startBeat - 1e-6 || (m.beat >= startBeat + lengthBeat - 1e-6 && !atEnd) || left + cx < -12 || left + cx > width + 12) return null;
 				return (
-					<div key={m.beat} className={`cue${m.memory ? " memory" : ""}${m.letters.length ? " hot" : ""}`} style={{ left: Math.round(left + cx) - left }} data-testid="edit-cue" data-cue={`${m.memory ? "M" : ""}${m.letters.join("")}`}>
+					<div key={m.beat} className={`cue${m.memory ? " memory" : ""}${m.letters.length ? " hot" : ""}${atStart ? " edge-start" : ""}${atEnd ? " edge-end" : ""}`} style={{ left: Math.round(left + cx) - left }} data-testid="edit-cue" data-cue={`${m.memory ? "M" : ""}${m.letters.join("")}`}>
 						{m.letters.map((l) => (
 							<span key={l}>{l}</span>
 						))}

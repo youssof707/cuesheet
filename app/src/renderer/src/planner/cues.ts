@@ -5,7 +5,7 @@
 import { cueMarks, cuesAt, cueSnapBeat, hotCueKind, type CueMark } from "@shared/cues";
 import type { Cue, CueChange, PlannerTrack } from "@shared/planner";
 import { refreshCues } from "./actions";
-import { errorText, setCueRunner, store, toast, type CueSpot, type CueStep } from "./store";
+import { errorText, pendingCues, setCueRunner, store, toast, withPending, type CueSpot, type CueStep } from "./store";
 import { editPushCueStep } from "./trackEdit";
 
 export { cueMarks, type CueMark };
@@ -31,18 +31,23 @@ export function addMemoryCueBefore(spot: CueSpot, cue: Cue): void {
 // Changes go to Rekordbox one after the other, in the order they were made.
 let work: Promise<void> = Promise.resolve();
 
-function change(path: string, call: () => Promise<CueChange>, done?: (c: CueChange) => void): void {
+// `settle` runs when the write is over, either way, before the cues are shown again.
+function change(path: string, call: () => Promise<CueChange>, done?: (c: CueChange) => void, settle?: () => void): void {
 	work = work.then(async () => {
 		try {
 			const c = await call();
-			store.set({ cues: { ...store.get().cues, [path]: c.cues } });
+			settle?.();
+			store.set({ cues: { ...store.get().cues, [path]: withPending(path, c.cues) } });
 			done?.(c);
 		} catch (e) {
+			settle?.();
 			toast(`Rekordbox was not changed: ${errorText(e)}`);
 			refreshCues(true); // show what Rekordbox has
 		}
 	});
 }
+
+let pendingN = 0;
 
 // A change that was made becomes an undo step where it was made, if that is still open.
 function remember(spot: CueSpot, gen: number): (c: CueChange) => void {
@@ -57,9 +62,19 @@ function remember(spot: CueSpot, gen: number): (c: CueChange) => void {
 }
 
 // Adds a memory cue (`kind` 0) or the hot cue A to H (1 to 8) at the spot. A hot cue takes
-// the place of the one the track already has on that letter.
+// the place of the one the track already has on that letter. It shows at once; the write to
+// Rekordbox follows in the background.
 export function addCue(spot: CueSpot, kind: number): void {
-	change(spot.path, () => window.api.cueAdd(spot.path, spot.sec, kind), remember(spot, store.get().setGen));
+	const temp: Cue = { id: `pending-${++pendingN}`, sec: spot.sec, kind };
+	pendingCues.set(spot.path, [...(pendingCues.get(spot.path) ?? []), temp]);
+	const s = store.get();
+	store.set({ cues: { ...s.cues, [spot.path]: withPending(spot.path, s.cues[spot.path] ?? []) } });
+	const settle = (): void => {
+		const left = (pendingCues.get(spot.path) ?? []).filter((c) => c !== temp);
+		if (left.length) pendingCues.set(spot.path, left);
+		else pendingCues.delete(spot.path);
+	};
+	change(spot.path, () => window.api.cueAdd(spot.path, spot.sec, kind), remember(spot, s.setGen), settle);
 }
 
 export function deleteCue(spot: CueSpot, id: string): void {

@@ -8,7 +8,7 @@ import { stopEditPreview } from "./editPlayer";
 import { editTakeGrids, openTrackEditWith } from "./trackEdit";
 import { engine } from "./engine";
 import { forgetMedia, mediaFor, workingCount } from "./media";
-import { errorText, newId, store, toast, type ImportItem, type State } from "./store";
+import { errorText, newId, store, toast, withPending, type ImportItem, type State } from "./store";
 
 export const MIN_CLIP_BEATS = 0.05;
 export const MIN_PX_PER_BEAT = 0.05;
@@ -176,7 +176,8 @@ export function refreshCues(again: boolean): void {
 				return;
 			}
 			try {
-				const { cues, canEdit } = await window.api.cues(p);
+				const { cues: read, canEdit } = await window.api.cues(p);
+				const cues = withPending(p, read);
 				const s = store.get();
 				if (JSON.stringify(s.cues[p] ?? []) !== JSON.stringify(cues) || (s.cueEdit[p] ?? false) !== canEdit) store.set({ cues: { ...s.cues, [p]: cues }, cueEdit: { ...s.cueEdit, [p]: canEdit } });
 			} catch {

@@ -304,6 +304,17 @@ export function newId(prefix: string): string {
 	return `${prefix}${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+// Cues placed but not yet written to Rekordbox, by track: they show at once and stay shown
+// over whatever Rekordbox says until their own write is done.
+export const pendingCues = new Map<string, Cue[]>();
+
+// A track's cues with its pending ones on top. A pending hot cue takes its letter's place.
+export function withPending(path: string, cues: Cue[]): Cue[] {
+	let out = cues;
+	for (const p of pendingCues.get(path) ?? []) out = [...out.filter((c) => p.kind === 0 || c.kind !== p.kind), p];
+	return out;
+}
+
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(message: string, tone: "error" | "info" = "error", group: { id: string; name: string } | null = null): void {
 	store.set({ toast: message, toastTone: tone, toastGroup: group });

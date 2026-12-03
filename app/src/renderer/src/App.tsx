@@ -13,6 +13,7 @@ import { store, useStore, type TrackEditUi } from "./planner/store";
 import { Timeline } from "./planner/Timeline";
 import { editCut, editDelete, editDuplicate, editNudge, editRedo, editSelect, editSelectAll, editSetCursor, editPx, editSelectedClips, editStepCursor, editToggleBass, quickEditSelectedClips, editUndo, exportTrackEdit, openTrackEdit } from "./planner/trackEdit";
 import { place } from "@shared/trackEdit";
+import { hotCueKind } from "@shared/cues";
 import { TrackEditor } from "./planner/TrackEditor";
 import { Updater, updateModalOpen } from "./Updater";
 import { VersionChip } from "./VersionChip";
@@ -205,6 +206,15 @@ function onKey(e: KeyboardEvent): void {
 		e.preventDefault();
 		store.set({ cueTool: null });
 		return;
+	}
+	// While a cue button is on, M and A to H only switch to that button.
+	if (store.get().cueTool !== null && !isTyping() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+		const kind = e.key.toLowerCase() === "m" ? 0 : hotCueKind(e.key);
+		if (kind > 0 || e.key.toLowerCase() === "m") {
+			e.preventDefault();
+			if (!e.repeat) store.set({ cueTool: kind });
+			return;
+		}
 	}
 	// A set name or a search being typed takes every key, Space included.
 	if (document.activeElement instanceof HTMLInputElement && (document.activeElement.classList.contains("name-edit") || document.activeElement.classList.contains("search"))) return;
