@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { RekordboxLibrary, RekordboxPlaylist, RekordboxTag, RekordboxTrack, TagChangeResult } from "@shared/planner";
 import { snapBpm } from "@shared/tempo";
-import { firstClipOf, locateTrack } from "./actions";
+import { firstClipOf, locateTrack, refreshTrackGrids } from "./actions";
 import { startLibraryDrag } from "./libraryDrag";
 import { libraryPreviewAt, playLibraryPreview, stopLibraryPreview, useLibraryPreview } from "./libraryPreview";
 import { hueVars, keyHue } from "./Timeline";
@@ -728,8 +728,8 @@ export function Library() {
 		[],
 	);
 
-	// Reads Rekordbox again, for tracks added there while the panel is open. A failed read
-	// keeps the list as it is.
+	// Reads Rekordbox again, for tracks added there while the panel is open and grids changed
+	// there since (the set's tracks take them; no clip moves). A failed read keeps the list as it is.
 	const refresh = (): void => {
 		if (refreshing) return;
 		setRefreshing(true);
@@ -739,6 +739,7 @@ export function Library() {
 				(read) => {
 					setTrackKeys(read);
 					setLibrary(read);
+					return refreshTrackGrids();
 				},
 				(e) => store.set({ toast: `Could not refresh the library: ${String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}` }),
 			)

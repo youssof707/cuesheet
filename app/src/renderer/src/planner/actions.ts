@@ -516,6 +516,42 @@ export function setTrackBpm(trackId: string, bpm: number): void {
 	});
 }
 
+// Takes the grids Rekordbox has now for the set's tracks (after the library is refreshed).
+// No clip moves: a new bar line only changes where "Align to grid" puts the clip, and a new
+// BPM keeps each clip on the same audio at the same place, as setTrackBpm does.
+export async function refreshTrackGrids(): Promise<void> {
+	const gen = store.get().setGen;
+	const paths = [...new Set(store.get().doc.tracks.map((t) => t.sourcePath))];
+	const grids = new Map<string, { bpm: number; downbeatSec: number }>();
+	for (const p of paths) {
+		try {
+			const grid = await window.api.rekordbox(p);
+			if (grid) grids.set(p, grid);
+		} catch {
+			// keeps the grid it has
+		}
+	}
+	const s = store.get();
+	if (s.setGen !== gen) return;
+	const scale = new Map<string, number>(); // track id → new BPM / old BPM
+	let changed = false;
+	const tracks = s.doc.tracks.map((t) => {
+		const grid = grids.get(t.sourcePath);
+		if (!grid) return t;
+		const sameBpm = Math.abs(t.bpm - grid.bpm) < 1e-6;
+		if (sameBpm && t.downbeatSec === grid.downbeatSec) return t;
+		changed = true;
+		if (!sameBpm) scale.set(t.id, grid.bpm / t.bpm);
+		return { ...t, bpm: sameBpm ? t.bpm : grid.bpm, downbeatSec: grid.downbeatSec };
+	});
+	if (!changed) return;
+	const clips = s.doc.clips.map((c) => {
+		const k = scale.get(c.trackId);
+		return k === undefined ? c : fitFades({ ...c, offsetBeat: c.offsetBeat * k, lengthBeat: c.lengthBeat * k, fadeInBeat: (c.fadeInBeat ?? 0) * k, fadeOutBeat: (c.fadeOutBeat ?? 0) * k });
+	});
+	store.commit({ ...s.doc, tracks, clips });
+}
+
 // "Adjust beat grid": the track's bar lines move onto the set's bars where this clip sits,
 // here and in Rekordbox, which gets an even grid at the track's BPM here. The clips stay put.
 // Undo puts back the grid Rekordbox had.

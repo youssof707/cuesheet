@@ -547,8 +547,10 @@ let library: RekordboxLibrary | null = null;
 let libraryStamp = "";
 let libraryLoad: Promise<void> | null = null;
 
-// Forced (the library panel's refresh button), it is read again even when the database looks unchanged.
+// Forced (the library panel's refresh button), it is read again even when the database looks
+// unchanged, and the analysis files are looked at again so grids changed in Rekordbox are seen.
 async function rekordboxLibrary(force = false): Promise<RekordboxLibrary | null> {
+	if (force) await scanRekordbox();
 	if (!rekordboxDb) return null;
 	const dbPath = rekordboxDb;
 	const stamp = databaseStamp(dbPath);
