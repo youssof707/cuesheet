@@ -1,7 +1,7 @@
 // Rekordbox cue points on a track: which ones are under the pointer, where a new one goes,
 // and what they are called.
 
-import { HOT_CUES, trackBeats, type Cue, type PlannerTrack } from "./planner";
+import { HOT_CUES, MEMORY_CUES, trackBeats, type Cue, type PlannerTrack } from "./planner";
 import { leadBeat } from "./trackEdit";
 
 // Cue points that share a moment share one line, `beat` beats into the track.
@@ -61,3 +61,25 @@ export function hotCueKind(key: string): number {
 }
 
 export const sameMoment = (a: number, b: number): boolean => Math.abs(a - b) <= SAME_CUE_SEC;
+
+// The "Generate memory cues" macro on one track: a memory cue `bars` bars before each hot cue
+// of these letters (unless that is before the start of the file, or one is already there),
+// and no memory cue on the hot cue itself. `skipped` counts those that did not fit, since
+// Rekordbox keeps only MEMORY_CUES memory cues.
+export function memoryCuesBefore(cues: Cue[], bpm: number, kinds: number[], bars = 8): { remove: string[]; add: number[]; skipped: number } {
+	const memory = cues.filter((c) => c.kind === 0);
+	const hot = cues.filter((c) => c.kind > 0 && kinds.includes(c.kind));
+	const near = (60 / bpm) / 8; // an eighth of a beat: close enough to be the same cue
+	const remove = new Set<string>();
+	for (const h of hot) for (const m of memory) if (sameMoment(m.sec, h.sec)) remove.add(m.id);
+	const kept = memory.filter((m) => !remove.has(m.id));
+	const add: number[] = [];
+	let skipped = 0;
+	for (const h of [...hot].sort((a, b) => a.sec - b.sec)) {
+		const sec = h.sec - (bars * 4 * 60) / bpm;
+		if (sec < 0 || kept.some((m) => Math.abs(m.sec - sec) <= near) || add.some((a) => Math.abs(a - sec) <= near)) continue;
+		if (kept.length + add.length >= MEMORY_CUES) skipped++;
+		else add.push(sec);
+	}
+	return { remove: [...remove], add, skipped };
+}

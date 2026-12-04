@@ -1120,6 +1120,22 @@ button.group-place {
 	font-size: 11px;
 	font-variant-numeric: tabular-nums;
 }
+/* a macro: its name with a one-line description under it */
+button.group-place.macro {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 2px;
+}
+button.group-place.macro:disabled {
+	opacity: 0.5;
+}
+.macro-detail {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted);
+	font-size: 11px;
+}
 button.group-icon {
 	flex: none;
 	display: flex;

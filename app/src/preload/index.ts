@@ -50,6 +50,8 @@ const api = {
 	// hot cues A to H; a hot cue takes the place of the one already on its letter.
 	cueAdd: (path: string, sec: number, kind: number): Promise<CueChange> => ipcRenderer.invoke("planner:cue-add", path, sec, kind),
 	cueDelete: (path: string, ids: string[]): Promise<CueChange> => ipcRenderer.invoke("planner:cue-delete", path, ids),
+	// Takes the cues with these ids out and adds memory cues at these times, in one write.
+	cueBatch: (path: string, remove: string[], add: number[]): Promise<CueChange> => ipcRenderer.invoke("planner:cue-batch", path, remove, add),
 	// Writes this grid into Rekordbox (its analysis files and BPM). Gives an id to put the
 	// grid it had back with.
 	gridSet: (path: string, bpm: number, downbeatSec: number, durationSec: number): Promise<string> => ipcRenderer.invoke("planner:grid-set", path, bpm, downbeatSec, durationSec),

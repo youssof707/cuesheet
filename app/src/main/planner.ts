@@ -413,6 +413,12 @@ function applyCues(sourcePath: string, remove: string[], insert: CueRow[]): Prom
 	return changeCues(sourcePath, () => ({ remove: ids(remove), clear: [], insert: Array.isArray(insert) ? insert : [] }));
 }
 
+// Takes the cues with these ids out and puts memory cues in at these times, in one write.
+function batchCues(sourcePath: string, remove: string[], memorySecs: number[]): Promise<CueChange> {
+	const secs = Array.isArray(memorySecs) ? memorySecs.filter((s) => typeof s === "number" && Number.isFinite(s) && s >= 0) : [];
+	return changeCues(sourcePath, (content, toMs) => ({ remove: ids(remove), clear: [], insert: secs.map((s) => newCueRow(content, toMs(s), 0)) }));
+}
+
 // ---- beat grids ----------------------------------------------------------------------
 // "Adjust beat grid" writes the grid a track has here into Rekordbox: an even grid at this
 // BPM with a bar line at `downbeatSec` (on our clock). Each change keeps what Rekordbox had,
@@ -1524,6 +1530,7 @@ export function setupPlanner(): void {
 	ipcMain.handle("planner:cue-delete", (_e, p: string, remove: string[]) => deleteCues(p, remove));
 	ipcMain.handle("planner:grid-set", (_e, p: string, bpm: number, downbeatSec: number, durationSec: number) => setRekordboxGrid(p, bpm, downbeatSec, durationSec));
 	ipcMain.handle("planner:grid-restore", (_e, p: string, id: string) => restoreRekordboxGrid(p, id));
+	ipcMain.handle("planner:cue-batch", (_e, p: string, remove: string[], add: number[]) => batchCues(p, remove, add));
 	ipcMain.handle("planner:cue-apply", (_e, p: string, remove: string[], insert: CueRow[]) => applyCues(p, remove, insert));
 	ipcMain.handle("planner:rekordbox-library", (_e, force?: boolean) => rekordboxLibrary(force === true));
 	ipcMain.handle("planner:tags-set", (_e, change: TagChange) => setTrackTags(change));

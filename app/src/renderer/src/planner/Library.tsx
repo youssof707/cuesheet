@@ -11,6 +11,7 @@ import { setTrackKeys } from "./trackKeys";
 import { NO_FILTER, QUICK_TAGS_KEY, store, TAG_MODE_KEY, useStore, type LibraryFilter, type LibrarySort } from "./store";
 import { TagModal } from "./TagModal";
 import { Groups } from "./Groups";
+import { Macros } from "./Macros";
 import { plain } from "./text";
 import { VersionChip } from "../VersionChip";
 
@@ -98,6 +99,7 @@ const TABS = [
 	["library", "Library"],
 	["set", "In this set"],
 	["groups", "Groups"],
+	["macros", "Macros"],
 ] as const;
 
 // Along the foot of a row: click anywhere on it to hear the track from there. While it
@@ -857,7 +859,7 @@ export function Library() {
 		return sorted(found.map((t, i) => ({ track: t, no: i + 1, text: "" })), sort).map((r) => r.track);
 	}, [library, starred, sort]);
 
-	const ready = !!library && tab !== "groups";
+	const ready = !!library && tab !== "groups" && tab !== "macros";
 	useLayoutEffect(() => {
 		const el = list.current;
 		if (!el) return;
@@ -895,6 +897,8 @@ export function Library() {
 			</div>
 			{tab === "groups" ? (
 				<Groups />
+			) : tab === "macros" ? (
+				<Macros />
 			) : failed ? (
 				<p className="muted" data-testid="library-failed">
 					The Rekordbox library could not be read
