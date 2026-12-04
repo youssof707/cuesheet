@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { LANES, PEAK_BUCKET, SAMPLE_RATE, trackBeats, type Clip, type Cue, type PlannerDoc, type PlannerTrack, type TempoBlock } from "@shared/planner";
+import { firstBarBeat, LANES, PEAK_BUCKET, SAMPLE_RATE, trackBeats, type Clip, type Cue, type PlannerDoc, type PlannerTrack, type TempoBlock } from "@shared/planner";
 import { cueMarks } from "@shared/cues";
 import { tracksToEdit } from "@shared/cdj";
 import { fadeGain, fitFades } from "@shared/fades";
@@ -303,6 +303,15 @@ const fadeDotInset = (fadePx: number, clipPx: number, selected: boolean): number
 	return Math.min(Math.max(fadePx, line), clipPx - line) - FADE_DOT / 2;
 };
 
+// The clip's Rekordbox bar lines are not on the set's bars here: what Rekordbox shows for the
+// track does not match the timeline. False for a track without a Rekordbox grid.
+function offRekordboxGrid(clip: Clip, track: PlannerTrack | undefined): boolean {
+	const bar = track ? firstBarBeat(track) : null;
+	if (bar === null) return false;
+	const d = (((clip.startBeat - clip.offsetBeat + bar) % 4) + 4) % 4;
+	return Math.min(d, 4 - d) > 0.01;
+}
+
 function ClipView({ clip, track, media, tempoPct, cues, pxPerBeat, scrollX, width, bpm, selected, toEdit, laneH, onDown, onFade }: ClipProps) {
 	const ref = useRef<HTMLCanvasElement>(null);
 	const left = clip.startBeat * pxPerBeat - scrollX;
@@ -349,16 +358,18 @@ function ClipView({ clip, track, media, tempoPct, cues, pxPerBeat, scrollX, widt
 	const labelPad = Math.max(0, -left) + 8;
 	// Narrow clips leave the tags out rather than show a clipped half of one.
 	const showTags = w >= 100;
+	const offGrid = offRekordboxGrid(clip, track);
 	return (
 		<>
 			<div
-				className={`clip ${status}${selected ? " selected" : ""}${clip.muted ? " muted" : ""}${clip.lowCut ? " lowcut" : ""}${toEdit ? " to-edit" : ""}`}
+				className={`clip ${status}${selected ? " selected" : ""}${clip.muted ? " muted" : ""}${clip.lowCut ? " lowcut" : ""}${toEdit ? " to-edit" : ""}${offGrid ? " off-grid" : ""}`}
 				style={style}
 				data-testid="clip"
 				data-clip-id={clip.id}
 				data-muted={clip.muted ? "true" : undefined}
 				data-lowcut={clip.lowCut ? "true" : undefined}
 				data-to-edit={toEdit ? "true" : undefined}
+				data-off-grid={offGrid ? "true" : undefined}
 				data-status={status}
 				onPointerDown={(e) => onDown(e, clip)}
 				onContextMenu={(e) => {
@@ -459,9 +470,8 @@ function Lanes({ width }: { width: number }) {
 	const boxRef = useRef<HTMLDivElement>(null);
 	const tracks = useMemo(() => new Map(doc.tracks.map((t) => [t.id, t])), [doc.tracks]);
 	const starts = useMemo(() => rampStarts(doc), [doc]);
-	// In playlist mode the tracks that a CDJ could not just play through show red.
-	const playlistMode = useStore((s) => s.playlistMode);
-	const toEdit = useMemo(() => (playlistMode ? tracksToEdit(doc) : new Set<string>()), [playlistMode, doc]);
+	// The tracks that a CDJ could not just play through show red.
+	const toEdit = useMemo(() => tracksToEdit(doc), [doc]);
 
 	const beatAt = (clientX: number): number => {
 		const r = ref.current!.getBoundingClientRect();

@@ -44,19 +44,19 @@ body.split-tool .edit-row * {
 	/* scissors beside a cut line; the hotspot is on the line */
 	cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><g fill='none' stroke-linecap='round'><path d='M8 3v26' stroke='black' stroke-width='4'/><path d='M8 3v26' stroke='white' stroke-width='2'/><g stroke='black' stroke-width='4'><path d='M21.5 12.6 12 18.4M21.5 19.4 12 13.6'/><circle cx='24.5' cy='10.5' r='3.2'/><circle cx='24.5' cy='21.5' r='3.2'/></g><g stroke='white' stroke-width='2'><path d='M21.5 12.6 12 18.4M21.5 19.4 12 13.6'/><circle cx='24.5' cy='10.5' r='3.2'/><circle cx='24.5' cy='21.5' r='3.2'/></g></g></svg>") 8 16, col-resize !important;
 }
-/* Playlist mode: every track grey, without its key colour. */
-body.playlist-mode .clip,
-body.playlist-mode .clip-fades,
-body.playlist-mode .track-editor,
-body.playlist-mode .track-editor * {
+/* Every track grey, without its key colour. */
+.clip,
+.clip-fades,
+.track-editor,
+.track-editor * {
 	--sat: 0 !important;
 }
 /* A track a CDJ could not just play through (shared/cdj.ts): red, in place of the grey. */
-body.playlist-mode .clip.to-edit {
+.clip.to-edit {
 	--hue: 2 !important;
 	--sat: 1.6 !important;
 }
-body.playlist-mode .clip.to-edit:not(.selected) {
+.clip.to-edit:not(.selected) {
 	background: hsl(2 70% 40% / 0.22);
 }
 body.cue-tool .clip,
@@ -2177,6 +2177,11 @@ button.library-ghost-tag:hover > .library-tag-x {
 	background: hsl(var(--hue) calc(50% * var(--sat, 1)) 30% / 0.55);
 	pointer-events: none;
 	z-index: 1;
+}
+/* Rekordbox's bar lines for this clip are off the set's bars (see offRekordboxGrid): only the
+   header turns yellow, so a to-edit clip's red body still shows. */
+.clip.off-grid .clip-label {
+	background: hsl(45 80% 34% / 0.9);
 }
 .clip.error .clip-label {
 	background: #7a2a26;

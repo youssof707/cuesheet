@@ -9,7 +9,6 @@ import type { EditSection } from "@shared/trackEdit";
 import { normalizeDoc } from "@shared/renderings";
 
 // Playlist mode stays on or off across launches.
-export const PLAYLIST_KEY = "planner.playlistMode";
 // So do tag editor mode and the tags picked for it.
 export const TAG_MODE_KEY = "planner.tagMode";
 export const QUICK_TAGS_KEY = "planner.quickTags";
@@ -96,7 +95,6 @@ export type State = {
 	laneMuted: boolean[]; // playback only; never saved with the set
 	soloLane: number | null;
 	showCues: boolean; // cue points drawn on the timeline's clips; for this session only
-	playlistMode: boolean; // the toolbar under the top bar, with the set's Rekordbox playlist and its Sync button, shows
 	screen: "home" | "editor" | "settings"; // the list of sets, one set open, or the settings
 	settings: Settings | null; // null until first read
 	trackEdit: TrackEditUi | null;
@@ -163,7 +161,6 @@ let state: State = {
 	laneMuted: Array.from({ length: LANES }, () => false),
 	soloLane: null,
 	showCues: true,
-	playlistMode: localStorage.getItem(PLAYLIST_KEY) === "1",
 	screen: "home",
 	settings: null,
 	trackEdit: null,

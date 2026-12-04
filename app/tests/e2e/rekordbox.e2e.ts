@@ -863,14 +863,8 @@ describe("playlist mode", () => {
 			});
 		});
 		await waitReady(h.page);
-		expect(await h.page.getByTestId("toolbar").count()).toBe(0);
-		expect(await toEdit()).toEqual([]); // not marked outside playlist mode
-
-		await h.page.getByTestId("playlist-mode").click();
-		expect(await h.page.getByTestId("playlist-mode").getAttribute("aria-pressed")).toBe("true");
 		await h.page.getByTestId("toolbar").waitFor();
 		expect(await h.page.getByTestId("cue-tools").locator("button").count()).toBe(9);
-		expect(await bodyHas("playlist-mode")).toBe(true);
 		expect((await toEdit()).sort()).toEqual(["pa-1", "pa-2"]);
 		expect(await h.page.getByTestId("to-edit").textContent()).toBe("1 to edit");
 		const sat = (sel: string): Promise<string> => h.page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue("--sat").trim());
@@ -888,14 +882,6 @@ describe("playlist mode", () => {
 		expect(await h.page.getByTestId("to-edit").count()).toBe(0);
 		await h.page.keyboard.press("Meta+z");
 		await expect.poll(async () => (await toEdit()).length).toBe(2);
-
-		// off again: no toolbar, colours back
-		await h.page.getByTestId("playlist-mode").click();
-		expect(await h.page.getByTestId("toolbar").count()).toBe(0);
-		expect(await bodyHas("playlist-mode")).toBe(false);
-		expect(await toEdit()).toEqual([]);
-		await h.page.getByTestId("playlist-mode").click();
-		await h.page.getByTestId("toolbar").waitFor();
 	});
 
 	it("places cues with the cue buttons, toggled on and off, and undoes them", async () => {

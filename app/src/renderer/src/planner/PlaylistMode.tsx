@@ -1,6 +1,6 @@
 // Playlist mode: the set owns one Rekordbox playlist, picked or made here, and Sync makes it
-// hold exactly the set's tracks in the order the set first plays them. Switched on from the
-// top bar; while on, its own toolbar sits under the top bar.
+// hold exactly the set's tracks in the order the set first plays them. Its toolbar always sits
+// under the top bar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PlannerDoc, PlaylistStatus } from "@shared/planner";
 import { cueLetter } from "@shared/cues";
@@ -8,7 +8,7 @@ import { HOT_CUES } from "@shared/planner";
 import { tracksToEdit } from "@shared/cdj";
 import { flushAutoSave } from "./actions";
 import { toggleCueTool } from "./cues";
-import { errorText, PLAYLIST_KEY, store, toast, useStore } from "./store";
+import { errorText, store, toast, useStore } from "./store";
 import { plain } from "./text";
 
 // The set's files, each once, in the order the set first plays them.
@@ -184,31 +184,7 @@ function CueButtons() {
 	);
 }
 
-export function PlaylistToggle() {
-	const on = useStore((s) => s.playlistMode);
-	return (
-		<button
-			className={`ghost icon${on ? " on" : ""}`}
-			data-testid="playlist-mode"
-			aria-label="Playlist mode"
-			aria-pressed={on}
-			onClick={() => {
-				localStorage.setItem(PLAYLIST_KEY, on ? "0" : "1");
-				store.set(on ? { playlistMode: false, cueTool: null } : { playlistMode: true });
-			}}
-		>
-			{/* a playlist: three lines, the last one short, beside a note */}
-			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-				<path d="M1.5 3.5h8M1.5 7.5h8M1.5 11.5h4.5" />
-				<path d="M12.5 12.5V4.5l2.5 -1" />
-				<circle cx="11" cy="12.5" r="1.5" fill="currentColor" stroke="none" />
-			</svg>
-		</button>
-	);
-}
-
 export function PlaylistBar() {
-	const on = useStore((s) => s.playlistMode);
 	const setId = useStore((s) => s.setId);
 	const doc = useStore((s) => s.doc);
 	const paths = useMemo(() => setOrder(doc), [doc]);
@@ -228,24 +204,17 @@ export function PlaylistBar() {
 	}, [setId, order]);
 
 	useEffect(() => {
-		if (!on) return;
 		const t = setTimeout(refresh, 250);
 		return () => clearTimeout(t);
-	}, [on, refresh]);
+	}, [refresh]);
 	// What was changed in Rekordbox meanwhile shows when the window is back.
 	useEffect(() => {
-		if (!on) return;
 		window.addEventListener("focus", refresh);
 		return () => window.removeEventListener("focus", refresh);
-	}, [on, refresh]);
-	// In playlist mode every track is grey, without its key colour (index.css).
-	useEffect(() => {
-		document.body.classList.toggle("playlist-mode", on);
-		return () => document.body.classList.remove("playlist-mode");
-	}, [on]);
+	}, [refresh]);
 	useEffect(() => setStatus(undefined), [setId]);
 
-	if (!on || !setId) return null;
+	if (!setId) return null;
 
 	const sync = async (): Promise<void> => {
 		if (!status?.linked) return;

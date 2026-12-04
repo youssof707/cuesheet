@@ -3,7 +3,6 @@ import { cueName, sameMoment } from "@shared/cues";
 import type { PlannerDoc } from "@shared/planner";
 import { TempoMap, isFlat, snapBpm } from "@shared/tempo";
 import { adjustTrackGrid, alignPoint, alignSelectionToGrid, cancelExport, confirmImport, contentBeats, tempoPoints, duplicateSelection, deleteSelection, groupSelection, renameGroup, selectedClipCount, deleteSet, duplicateSet, goHome, openExport, parseBpm, parseWholeBpm, relocateTrack, requestProjectBpm, renameSet, runExport, setProjectBpm, setTrackBpm, skipImport, splitAt, flagAllOn, flagTargets, toggleClipsFlag, zoomAround, zoomToFit } from "./actions";
-import { PlaylistToggle } from "./PlaylistMode";
 import { barsBefore, addCue, addMemoryCueBefore, deleteCue, memoryCueBefore, waitForHotCue } from "./cues";
 import { engine } from "./engine";
 import { mediaFor, retryMedia, tempoProgress, workingCount } from "./media";
@@ -269,7 +268,6 @@ export function TopBar() {
 						+
 					</button>
 				</div>
-				<PlaylistToggle />
 				<button className="primary" data-testid="export" onClick={openExport}>
 					Export
 				</button>
@@ -611,7 +609,6 @@ export function ClipMenu() {
 	const doc = useStore((s) => s.doc);
 	const cues = useStore((s) => s.cues);
 	const cueEdit = useStore((s) => s.cueEdit);
-	const playlistMode = useStore((s) => s.playlistMode);
 	const editSelection = useStore((s) => s.trackEdit?.selection);
 	const selection = useStore((s) => s.selection);
 	useEffect(() => {
@@ -631,8 +628,8 @@ export function ClipMenu() {
 	const sectionIds = menu.sectionId ? (editSelection?.includes(menu.sectionId) ? editSelection : [menu.sectionId]) : null;
 	if (!clip && !spot && !sectionIds) return null;
 	const track = clip && doc.tracks.find((t) => t.id === clip.trackId);
-	// Playlist mode: a track a CDJ could not play straight through can be edited automatically.
-	const toEdit = !!track && playlistMode && tracksToEdit(doc).has(track.id);
+	// A track a CDJ could not play straight through can be edited automatically.
+	const toEdit = !!track && tracksToEdit(doc).has(track.id);
 	// Two or more clips selected, this one among them: they can be kept as a group.
 	const grouping = !!clip && selection.includes(clip.id) && selectedClipCount() > 1;
 	// A cue was right-clicked: a memory cue can go some bars before it (one item for the hot
