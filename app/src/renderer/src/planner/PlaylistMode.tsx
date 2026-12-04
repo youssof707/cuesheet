@@ -198,8 +198,16 @@ export function PlaylistBar() {
 		if (!setId) return;
 		const n = ++asked.current;
 		window.api.playlistStatus(setId, order ? order.split("\n") : []).then(
-			(s) => n === asked.current && setStatus(s),
-			() => n === asked.current && setStatus(null),
+			(s) => {
+				if (n !== asked.current) return;
+				setStatus(s);
+				store.set({ notInRekordbox: s?.missing ?? [] });
+			},
+			() => {
+				if (n !== asked.current) return;
+				setStatus(null);
+				store.set({ notInRekordbox: [] });
+			},
 		);
 	}, [setId, order]);
 

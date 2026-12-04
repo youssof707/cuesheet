@@ -39,14 +39,18 @@ function runWorker<T>(task: Task, onProgress: (p: { pct: number; stage?: string 
 		const w = new Worker(path.join(__dirname, "worker.js"), { workerData: task });
 		onStart?.(w);
 		let done = false;
+		// The worker's cancel listener keeps it alive after its task, so it is stopped here.
+		// Left running, every task would keep its own V8 heap until the app runs out of memory.
 		w.on("message", (m: { progress?: { pct: number; stage?: string }; result?: T; error?: string }) => {
 			if (m.progress) onProgress(m.progress);
 			else if (m.error !== undefined) {
 				done = true;
 				reject(new Error(m.error));
+				void w.terminate();
 			} else {
 				done = true;
 				resolve(m.result as T);
+				void w.terminate();
 			}
 		});
 		w.on("error", (e) => {
@@ -289,7 +293,7 @@ async function rekordboxGrid(sourcePath: string): Promise<RekordboxGrid | null> 
 // Cue points come from Rekordbox's database, read again whenever Rekordbox has written to
 // it, so cues set a moment ago are there.
 let rekordboxDb: string | null = null;
-let cueLibrary: CueLibrary = { cues: {}, contents: {}, unanalysed: {}, unanalysedContents: {} };
+let cueLibrary: CueLibrary = { cues: {}, contents: {}, unanalysed: {}, unanalysedContents: {}, analysedFiles: {} };
 let cueStamp = "";
 let cueLoad: Promise<void> | null = null;
 // Reading the cues and changing them take turns, so a read never brings back the cues as
@@ -348,12 +352,20 @@ function unanalysedContent(sourcePath: string): { id: string; uuid: string } | n
 	return cueLibrary.unanalysedContents[path.resolve(sourcePath).normalize("NFC")] ?? null;
 }
 
+// Rekordbox has analysed this file, though our index of its analyses may not have it yet.
+const analysedThere = (sourcePath: string): boolean => cueLibrary.analysedFiles[path.resolve(sourcePath).normalize("NFC")] === true;
+
+// Why a file with no analysis found here and no unanalysed row cannot be changed.
+const notInRekordbox = (sourcePath: string): Error =>
+	new Error(analysedThere(sourcePath) ? "Rekordbox is still analysing this track. Try again in a moment" : "This track is not in Rekordbox");
+
 // The file's memory cues and hot cues, on our own decode of it.
 async function rekordboxCues(sourcePath: string): Promise<CueInfo> {
 	if (!rekordboxDb) return { cues: [], canEdit: false };
-	// An edit with cues or a grid waiting looks for Rekordbox's analysis again: it is
-	// analysed there after the app has started.
-	const m = await rekordboxMatch(sourcePath, sourcePath in pendingCues || sourcePath in pendingGrids);
+	// An edit with cues or a grid waiting, or one Rekordbox's database says is analysed, looks
+	// for Rekordbox's analysis again: it is analysed there after the app has started.
+	await loadCues();
+	const m = await rekordboxMatch(sourcePath, sourcePath in pendingCues || sourcePath in pendingGrids || analysedThere(sourcePath));
 	if (!m) {
 		const cues = await unanalysedCues(sourcePath);
 		// an edit added to Rekordbox before its grid was kept for it
@@ -393,9 +405,10 @@ function onRekordboxBeat(dat: string, ms: number): number {
 // `plan` is given the track's row in Rekordbox and how to turn our seconds into its time.
 async function changeCues(sourcePath: string, plan: (content: { id: string; uuid: string }, toMs: (sec: number) => number) => Omit<CueChangeJob, "contentId">): Promise<CueChange> {
 	const dbPath = rekordboxDb;
-	const m = dbPath ? await rekordboxMatch(sourcePath, false) : null;
 	if (!dbPath) throw new Error("This track is not in Rekordbox");
 	await loadCues();
+	// Looks again when it has no analysis here: Rekordbox may have analysed it since startup.
+	const m = await rekordboxMatch(sourcePath, true);
 	if (!m) return changeUnanalysedCues(dbPath, sourcePath, plan);
 	return inCueTurn(async () => {
 		const key = datKey(m.dat);
@@ -414,7 +427,7 @@ async function changeCues(sourcePath: string, plan: (content: { id: string; uuid
 function changeUnanalysedCues(dbPath: string, sourcePath: string, plan: (content: { id: string; uuid: string }, toMs: (sec: number) => number) => Omit<CueChangeJob, "contentId">): Promise<CueChange> {
 	return inCueTurn(async () => {
 		const content = unanalysedContent(sourcePath);
-		if (!content) throw new Error("This track is not in Rekordbox");
+		if (!content) throw notInRekordbox(sourcePath);
 		const bin = sqlcipherPath();
 		if (!fs.existsSync(bin)) throw new Error("Cues cannot be changed in this build of the app");
 		const change = { contentId: content.id, ...plan(content, (sec) => Math.max(0, Math.round(sec * 1000))) };
@@ -461,12 +474,12 @@ const waitingGridUndo = new Map<string, PendingGrid | null>(); // the waiting gr
 async function setRekordboxGrid(sourcePath: string, bpm: number, downbeatSec: number, durationSec: number): Promise<string> {
 	if (![bpm, downbeatSec, durationSec].every(Number.isFinite)) throw new Error("That is not a beat grid");
 	const dbPath = rekordboxDb;
-	const m = dbPath ? await rekordboxMatch(sourcePath, false) : null;
 	if (!dbPath) throw new Error("This track is not in Rekordbox");
 	await loadCues();
+	const m = await rekordboxMatch(sourcePath, true);
 	if (!m) {
 		// Not analysed by Rekordbox yet: the grid waits for its analysis (see writeWaitingGrid).
-		if (!unanalysedContent(sourcePath)) throw new Error("This track is not in Rekordbox");
+		if (!unanalysedContent(sourcePath)) throw notInRekordbox(sourcePath);
 		const id = randomUUID();
 		waitingGridUndo.set(id, pendingGrids[sourcePath] ?? null);
 		pendingGrids[sourcePath] = { bpm, downbeatSec };

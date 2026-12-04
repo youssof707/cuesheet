@@ -304,7 +304,8 @@ const fadeDotInset = (fadePx: number, clipPx: number, selected: boolean): number
 };
 
 // The clip's Rekordbox bar lines are not on the set's bars here: what Rekordbox shows for the
-// track does not match the timeline. False for a track without a Rekordbox grid.
+// track does not match the timeline. False for a track without a Rekordbox grid; a track
+// Rekordbox does not have at all is marked the same way (`notInRekordbox` in the store).
 function offRekordboxGrid(clip: Clip, track: PlannerTrack | undefined): boolean {
 	const bar = track ? firstBarBeat(track) : null;
 	if (bar === null) return false;
@@ -350,6 +351,7 @@ function ClipView({ clip, track, media, tempoPct, cues, pxPerBeat, scrollX, widt
 
 	const marks = useMemo(() => cueMarks(cues, track), [cues, track]);
 	const showCues = useStore((s) => s.showCues);
+	const notInRekordbox = useStore((s) => !!track && s.notInRekordbox.includes(track.sourcePath));
 	const key = useStore((s) => (track ? s.trackKeys[track.sourcePath] : undefined));
 
 	if (!visible) return null;
@@ -358,7 +360,7 @@ function ClipView({ clip, track, media, tempoPct, cues, pxPerBeat, scrollX, widt
 	const labelPad = Math.max(0, -left) + 8;
 	// Narrow clips leave the tags out rather than show a clipped half of one.
 	const showTags = w >= 100;
-	const offGrid = offRekordboxGrid(clip, track);
+	const offGrid = offRekordboxGrid(clip, track) || notInRekordbox;
 	return (
 		<>
 			<div

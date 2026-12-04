@@ -98,6 +98,7 @@ export type State = {
 	screen: "home" | "editor" | "settings"; // the list of sets, one set open, or the settings
 	settings: Settings | null; // null until first read
 	trackEdit: TrackEditUi | null;
+	notInRekordbox: string[]; // source paths of the set's tracks that Rekordbox's library does not have
 	editFocus: boolean; // the track editor was clicked last, so the keys act on it
 	editReplace: EditReplace | null;
 	lastEdit: string | null; // the file the editor last exported to: shown while the editor is empty, until a new edit starts
@@ -164,6 +165,7 @@ let state: State = {
 	screen: "home",
 	settings: null,
 	trackEdit: null,
+	notInRekordbox: [],
 	editFocus: false,
 	editReplace: null,
 	lastEdit: null,
@@ -287,7 +289,7 @@ export const store = {
 	// Replace everything (a new set, or one being opened). Clears history.
 	load(loaded: PlannerDoc, setId: string | null, setName: string | null): void {
 		dragBase = null;
-		store.set({ doc: normalizeDoc(loaded), past: [], future: [], rev: state.rev + 1, selection: [], setId, setName, setGen: state.setGen + 1, askName: false, playheadBeat: 0, cueBeat: 0, scrollX: 0, importQueue: [], lastPlacedEnd: 0, menu: null, cueWait: null, cueTool: null, trackEdit: null, editFocus: false, editReplace: null, lastEdit: null, starred: [] });
+		store.set({ doc: normalizeDoc(loaded), past: [], future: [], rev: state.rev + 1, selection: [], setId, setName, setGen: state.setGen + 1, askName: false, playheadBeat: 0, cueBeat: 0, scrollX: 0, importQueue: [], lastPlacedEnd: 0, menu: null, cueWait: null, cueTool: null, trackEdit: null, notInRekordbox: [], editFocus: false, editReplace: null, lastEdit: null, starred: [] });
 	},
 };
 
