@@ -41,9 +41,11 @@ export function autoEdit(doc: PlannerDoc, track: PlannerTrack, newId: () => stri
 
 // The same for any clips of one or two tracks (Cmd+E on a selection): `tracks[i]` is the
 // editor's track i, and `src` which of them a clip is of. Muted clips are in the file like the
-// rest, and each clip's bass cut goes into its own part of it; volume fades do not.
+// rest, and each clip's bass cut goes into its own part of it; volume fades do not. Clips all
+// of one file are one song played through: their bass cuts are left out.
 export function clipsEdit(tracks: PlannerTrack | PlannerTrack[], clips: Clip[], newId: () => string, src?: (c: Clip) => number): { sections: EditSection[]; links: AutoLink[] } {
-	const { sections, links } = clipSections(tracks, clips, newId, src);
+	const oneFile = new Set(clips.map((c) => src?.(c) ?? 0)).size <= 1;
+	const { sections, links } = clipSections(tracks, oneFile ? clips.map((c) => ({ ...c, lowCut: undefined })) : clips, newId, src);
 	return { sections, links: links.map((l) => ({ clipId: l.clip.id, sectionId: l.sectionId })) };
 }
 
@@ -65,15 +67,16 @@ export function swapInEdit(doc: PlannerDoc, edit: PlannerTrack, links: AutoLink[
 	if (moved.length === 0) return { doc, moved };
 	const from = new Set(moved.map((m) => m.from.trackId));
 	const tracks = [...doc.tracks.filter((t) => !from.has(t.id) || clips.some((c) => c.trackId === t.id)), edit];
-	return { doc: { ...doc, tracks, clips: joinSwapped(clips, moved.map((m) => m.to), Math.max(...placed.map((p) => p.outBeat + p.lengthBeat))) }, moved };
+	return { doc: { ...doc, tracks, clips: joinSwapped(clips, moved.map((m) => m.to), Math.max(...placed.map((p) => p.outBeat + p.lengthBeat)), from.size > 1) }, moved };
 }
 
 // The swapped-in clips become one clip that plays the edit straight through, uncut: it sits
 // where the clip heard first in the edit sits, on its lane, and runs to the edit's end (`end`,
 // in the edit's beats). It keeps that clip's fade in and the last one's fade out on the
 // timeline (the file has neither); the bass cuts are in the file, so it has none. It is muted
-// only if every clip was.
-function joinSwapped(clips: Clip[], swapped: Clip[], end: number): Clip[] {
+// only if every clip was and they came from more than one file (`mixed`); clips of one file
+// are never muted.
+function joinSwapped(clips: Clip[], swapped: Clip[], end: number, mixed: boolean): Clip[] {
 	const ids = new Set(swapped.map((c) => c.id));
 	const byEdit = [...swapped].sort((a, b) => a.offsetBeat - b.offsetBeat || a.startBeat - b.startBeat);
 	const first = byEdit[0];
@@ -83,7 +86,7 @@ function joinSwapped(clips: Clip[], swapped: Clip[], end: number): Clip[] {
 	delete one.fadeOutBeat;
 	if (last.fadeOutBeat) one.fadeOutBeat = last.fadeOutBeat;
 	delete one.muted;
-	if (swapped.every((c) => c.muted)) one.muted = true;
+	if (mixed && swapped.every((c) => c.muted)) one.muted = true;
 	return clips.flatMap((c) => (!ids.has(c.id) ? [c] : c.id === first.id ? [one] : []));
 }
 
