@@ -33,7 +33,9 @@ export function cueMarks(cues: Cue[] | undefined, track: PlannerTrack | undefine
 export function cuesAt(marks: CueMark[], beat: number, pxPerBeat: number, within?: { from: number; to: number }): Cue[] {
 	let best: CueMark | null = null;
 	for (const m of marks) {
-		if (within && (m.beat < within.from - 1e-6 || m.beat >= within.to)) continue;
+		// Rekordbox keeps cues in whole milliseconds, so one put on a clip's start can read
+		// back a hair before it.
+		if (within && (m.beat < within.from - 0.01 || m.beat >= within.to)) continue;
 		if (Math.abs(m.beat - beat) * pxPerBeat > NEAR_PX) continue;
 		if (!best || Math.abs(m.beat - beat) < Math.abs(best.beat - beat)) best = m;
 	}

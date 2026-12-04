@@ -403,7 +403,7 @@ function ClipView({ clip, track, media, tempoPct, cues, pxPerBeat, scrollX, widt
 					const x = (m.beat - clip.offsetBeat) * pxPerBeat;
 					const atStart = Math.round(x) === 0;
 					const atEnd = !atStart && Math.round(x - clip.lengthBeat * pxPerBeat) === 0;
-					if (m.beat < clip.offsetBeat - 1e-6 || (m.beat >= clip.offsetBeat + clip.lengthBeat && !atEnd) || left + x < -12 || left + x > width + 12) return null;
+					if ((m.beat < clip.offsetBeat - 1e-6 && !atStart) ||(m.beat >= clip.offsetBeat + clip.lengthBeat && !atEnd) || left + x < -12 || left + x > width + 12) return null;
 					return (
 						<div key={m.beat} className={`cue${m.memory ? " memory" : ""}${m.letters.length ? " hot" : ""}${atStart ? " edge-start" : ""}${atEnd ? " edge-end" : ""}`} style={{ left: Math.round(left + x) - left }} data-testid="cue" data-cue={`${m.memory ? "M" : ""}${m.letters.join("")}`}>
 							{m.letters.map((l) => (

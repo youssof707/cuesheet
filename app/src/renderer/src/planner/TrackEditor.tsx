@@ -66,7 +66,7 @@ function Block({ outBeat, lengthBeat, startBeat, view, peaks, maxes, marks, hue,
 				const cx = (m.beat - startBeat) * pxPerBeat;
 				const atStart = Math.round(cx) === 0;
 				const atEnd = !atStart && Math.round(cx - lengthBeat * pxPerBeat) === 0;
-				if (m.beat < startBeat - 1e-6 || (m.beat >= startBeat + lengthBeat - 1e-6 && !atEnd) || left + cx < -12 || left + cx > width + 12) return null;
+				if ((m.beat < startBeat - 1e-6 && !atStart) ||(m.beat >= startBeat + lengthBeat - 1e-6 && !atEnd) || left + cx < -12 || left + cx > width + 12) return null;
 				return (
 					<div key={m.beat} className={`cue${m.memory ? " memory" : ""}${m.letters.length ? " hot" : ""}${atStart ? " edge-start" : ""}${atEnd ? " edge-end" : ""}`} style={{ left: Math.round(left + cx) - left }} data-testid="edit-cue" data-cue={`${m.memory ? "M" : ""}${m.letters.join("")}`}>
 						{m.letters.map((l) => (
