@@ -289,7 +289,7 @@ async function rekordboxGrid(sourcePath: string): Promise<RekordboxGrid | null> 
 // Cue points come from Rekordbox's database, read again whenever Rekordbox has written to
 // it, so cues set a moment ago are there.
 let rekordboxDb: string | null = null;
-let cueLibrary: CueLibrary = { cues: {}, contents: {}, unanalysed: {} };
+let cueLibrary: CueLibrary = { cues: {}, contents: {}, unanalysed: {}, unanalysedContents: {} };
 let cueStamp = "";
 let cueLoad: Promise<void> | null = null;
 // Reading the cues and changing them take turns, so a read never brings back the cues as
@@ -341,14 +341,27 @@ async function unanalysedCues(sourcePath: string): Promise<Cue[]> {
 	return (pendingCues[sourcePath] ?? []).map((c, i) => ({ id: `waiting-${i}`, sec: c.sec, kind: c.kind }));
 }
 
+// The row of a WAV in Rekordbox's collection that Rekordbox has not analysed yet (an edit
+// added from here): its cues are on the file's own clock, so they can be changed already.
+function unanalysedContent(sourcePath: string): { id: string; uuid: string } | null {
+	if (path.extname(sourcePath).toLowerCase() !== ".wav") return null;
+	return cueLibrary.unanalysedContents[path.resolve(sourcePath).normalize("NFC")] ?? null;
+}
+
 // The file's memory cues and hot cues, on our own decode of it.
 async function rekordboxCues(sourcePath: string): Promise<CueInfo> {
 	if (!rekordboxDb) return { cues: [], canEdit: false };
-	// An edit with cues waiting looks for Rekordbox's analysis again: it is imported there
-	// after the app has started.
-	const m = await rekordboxMatch(sourcePath, sourcePath in pendingCues);
-	if (!m) return { cues: await unanalysedCues(sourcePath), canEdit: false };
+	// An edit with cues or a grid waiting looks for Rekordbox's analysis again: it is
+	// analysed there after the app has started.
+	const m = await rekordboxMatch(sourcePath, sourcePath in pendingCues || sourcePath in pendingGrids);
+	if (!m) {
+		const cues = await unanalysedCues(sourcePath);
+		// an edit added to Rekordbox before its grid was kept for it
+		if (unanalysedContent(sourcePath)) waitForGrid(sourcePath);
+		return { cues, canEdit: unanalysedContent(sourcePath) !== null && fs.existsSync(sqlcipherPath()) };
+	}
 	await loadCues();
+	await writeWaitingGrid(sourcePath, m);
 	const written = await writeWaitingCues(sourcePath, m);
 	if (written) return written;
 	return { cues: cuesOf(m), canEdit: datKey(m.dat) in cueLibrary.contents && fs.existsSync(sqlcipherPath()) };
@@ -381,8 +394,9 @@ function onRekordboxBeat(dat: string, ms: number): number {
 async function changeCues(sourcePath: string, plan: (content: { id: string; uuid: string }, toMs: (sec: number) => number) => Omit<CueChangeJob, "contentId">): Promise<CueChange> {
 	const dbPath = rekordboxDb;
 	const m = dbPath ? await rekordboxMatch(sourcePath, false) : null;
-	if (!dbPath || !m) throw new Error("This track is not in Rekordbox");
+	if (!dbPath) throw new Error("This track is not in Rekordbox");
 	await loadCues();
+	if (!m) return changeUnanalysedCues(dbPath, sourcePath, plan);
 	return inCueTurn(async () => {
 		const key = datKey(m.dat);
 		const content = cueLibrary.contents[key];
@@ -393,6 +407,22 @@ async function changeCues(sourcePath: string, plan: (content: { id: string; uuid
 		const done = await runWorker<CueChangeResult>({ type: "rekordbox-cue-change", job: { bin, dbPath, change } }, () => {});
 		cueLibrary.cues[key] = cuesAfter(cueLibrary.cues[key] ?? [], done.removed, done.added);
 		return { cues: cuesOf(m), added: done.added, removed: done.removed };
+	});
+}
+
+// The same for a track Rekordbox has not analysed yet: its cues are on the file's own clock.
+function changeUnanalysedCues(dbPath: string, sourcePath: string, plan: (content: { id: string; uuid: string }, toMs: (sec: number) => number) => Omit<CueChangeJob, "contentId">): Promise<CueChange> {
+	return inCueTurn(async () => {
+		const content = unanalysedContent(sourcePath);
+		if (!content) throw new Error("This track is not in Rekordbox");
+		const bin = sqlcipherPath();
+		if (!fs.existsSync(bin)) throw new Error("Cues cannot be changed in this build of the app");
+		const change = { contentId: content.id, ...plan(content, (sec) => Math.max(0, Math.round(sec * 1000))) };
+		const done = await runWorker<CueChangeResult>({ type: "rekordbox-cue-change", job: { bin, dbPath, change } }, () => {});
+		const key = path.resolve(sourcePath).normalize("NFC");
+		cueLibrary.unanalysed[key] = cuesAfter(cueLibrary.unanalysed[key] ?? [], done.removed, done.added);
+		const cues = cueLibrary.unanalysed[key].map((c) => ({ id: c.id, sec: c.ms / 1000, kind: c.kind, ...(c.loop ? { loop: true } : {}) }));
+		return { cues, added: done.added, removed: done.removed };
 	});
 }
 
@@ -426,13 +456,24 @@ function batchCues(sourcePath: string, remove: string[], memorySecs: number[]): 
 
 let gridBackupDir = "";
 const gridSnapshots = new Map<string, GridSnapshot>();
+const waitingGridUndo = new Map<string, PendingGrid | null>(); // the waiting grid before each change to it
 
 async function setRekordboxGrid(sourcePath: string, bpm: number, downbeatSec: number, durationSec: number): Promise<string> {
 	if (![bpm, downbeatSec, durationSec].every(Number.isFinite)) throw new Error("That is not a beat grid");
 	const dbPath = rekordboxDb;
 	const m = dbPath ? await rekordboxMatch(sourcePath, false) : null;
-	if (!dbPath || !m) throw new Error("This track is not in Rekordbox");
+	if (!dbPath) throw new Error("This track is not in Rekordbox");
 	await loadCues();
+	if (!m) {
+		// Not analysed by Rekordbox yet: the grid waits for its analysis (see writeWaitingGrid).
+		if (!unanalysedContent(sourcePath)) throw new Error("This track is not in Rekordbox");
+		const id = randomUUID();
+		waitingGridUndo.set(id, pendingGrids[sourcePath] ?? null);
+		pendingGrids[sourcePath] = { bpm, downbeatSec };
+		savePendingGrids();
+		send("rekordbox:changed", null);
+		return id;
+	}
 	const snap = await inCueTurn(async () => {
 		const content = cueLibrary.contents[datKey(m.dat)];
 		if (!content) throw new Error("This track is not in Rekordbox");
@@ -448,6 +489,15 @@ async function setRekordboxGrid(sourcePath: string, bpm: number, downbeatSec: nu
 }
 
 async function restoreRekordboxGrid(sourcePath: string, id: string): Promise<void> {
+	if (waitingGridUndo.has(id)) {
+		const before = waitingGridUndo.get(id);
+		waitingGridUndo.delete(id);
+		if (before) pendingGrids[sourcePath] = before;
+		else delete pendingGrids[sourcePath];
+		savePendingGrids();
+		send("rekordbox:changed", null);
+		return;
+	}
 	const snap = gridSnapshots.get(id);
 	const dbPath = rekordboxDb;
 	if (!snap || !dbPath) throw new Error("The earlier grid is no longer known");
@@ -487,6 +537,42 @@ function savePending(): void {
 		writeAtomic(pendingFile, JSON.stringify(pendingCues));
 	} catch (e) {
 		console.error("Waiting cues could not be saved:", e);
+	}
+}
+
+// An edit's beat grid (the one it was exported with) waits in pending-grids.json from when it
+// goes into Rekordbox until Rekordbox has analysed it, then replaces the grid Rekordbox found.
+type PendingGrid = { bpm: number; downbeatSec: number };
+let pendingGridFile = "";
+let pendingGrids: Record<string, PendingGrid> = {};
+
+function savePendingGrids(): void {
+	try {
+		writeAtomic(pendingGridFile, JSON.stringify(pendingGrids));
+	} catch (e) {
+		console.error("Waiting grids could not be saved:", e);
+	}
+}
+
+const GRID_SAME_MS = 2;
+
+// Puts the grid waiting for the file into Rekordbox once Rekordbox has analysed it.
+async function writeWaitingGrid(sourcePath: string, m: RekordboxMatch): Promise<void> {
+	const grid = pendingGrids[sourcePath];
+	if (!grid || !(datKey(m.dat) in cueLibrary.contents) || !fs.existsSync(sqlcipherPath())) return;
+	const beatSec = 60 / grid.bpm;
+	const phase = (((m.downbeatSec - grid.downbeatSec) % (beatSec * 4)) + beatSec * 4) % (beatSec * 4);
+	const same = Math.abs(m.bpm - grid.bpm) < 0.005 && Math.min(phase, beatSec * 4 - phase) * 1000 < GRID_SAME_MS;
+	delete pendingGrids[sourcePath]; // taken first, so a lookup meanwhile does not write it twice
+	savePendingGrids();
+	try {
+		if (same) return;
+		const durationSec = newTrackOf(sourcePath)?.seconds || wavFrames(await decode(sourcePath)) / SAMPLE_RATE;
+		await setRekordboxGrid(sourcePath, grid.bpm, grid.downbeatSec, durationSec);
+	} catch (e) {
+		console.error("Waiting grid could not be written:", e);
+		pendingGrids[sourcePath] = grid; // tried again next time
+		savePendingGrids();
 	}
 }
 
@@ -751,22 +837,44 @@ async function addMissing(lib: RekordboxLibrary, wanted: string[]): Promise<{ ad
 		for (const t of adding) if (t.cues && added[t.path]) delete pendingCues[t.path];
 		savePending();
 	}
+	for (const t of adding) if (added[t.path]) waitForGrid(t.path);
 	send("rekordbox:changed", null);
 	return { added, gone };
 }
 
+// An edit made here keeps the grid it was exported with: it waits for Rekordbox's analysis
+// (see writeWaitingGrid).
+function waitForGrid(file: string): void {
+	if (file in pendingGrids) return;
+	const tag = readGridTag(file);
+	if (!tag || tag.downbeatSec === undefined || !(tag.bpm > 0)) return;
+	pendingGrids[file] = { bpm: tag.bpm, downbeatSec: tag.downbeatSec };
+	savePendingGrids();
+}
+
 // A file put in a set goes into Rekordbox's collection at once, when Rekordbox does not have
-// it. Does nothing without a Rekordbox library or a build that can write to it.
+// it. Does nothing without a Rekordbox library.
 async function addToRekordbox(paths: string[]): Promise<void> {
-	if (!rekordboxDb || !fs.existsSync(sqlcipherPath())) return;
+	if (!rekordboxDb) return;
+	if (!fs.existsSync(sqlcipherPath())) throw new Error("This build of the app cannot add tracks to Rekordbox");
 	const lib = await rekordboxLibrary();
-	if (!lib) return;
+	if (!lib) throw new Error("Rekordbox's library could not be read");
 	await addMissing(lib, cleanPaths(paths));
 }
 
 // The file's beat grid: Rekordbox's when it has analysed the file, otherwise the one an
-// edit exported from here carries with it (its parent track's).
+// edit exported from here carries with it (its parent track's). An edit's own grid goes into
+// Rekordbox once Rekordbox has analysed it.
 async function trackGrid(sourcePath: string): Promise<RekordboxGrid | null> {
+	const waiting = pendingGrids[sourcePath];
+	if (waiting) {
+		const m = await rekordboxMatch(sourcePath, true);
+		if (m) {
+			await loadCues();
+			await writeWaitingGrid(sourcePath, m);
+		}
+		return { bpm: waiting.bpm, downbeatSec: waiting.downbeatSec };
+	}
 	const grid = await rekordboxGrid(sourcePath);
 	if (grid) return grid;
 	const tag = readGridTag(sourcePath);
@@ -1514,6 +1622,12 @@ export function setupPlanner(): void {
 		pendingCues = JSON.parse(fs.readFileSync(pendingFile, "utf8")) as Record<string, PendingCue[]>;
 	} catch {
 		pendingCues = {};
+	}
+	pendingGridFile = path.join(base, "pending-grids.json");
+	try {
+		pendingGrids = JSON.parse(fs.readFileSync(pendingGridFile, "utf8")) as Record<string, PendingGrid>;
+	} catch {
+		pendingGrids = {};
 	}
 	fs.rmSync(heldDir, { recursive: true, force: true });
 	rekordboxDb = findRekordboxDb();

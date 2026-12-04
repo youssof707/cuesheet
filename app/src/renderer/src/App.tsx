@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { autoSave, copySelection, deleteSelection, groupSelection, pasteText, duplicateSelection, exportClips, flagTargets, importPaths, importViaDialog, flushAutoSave, goHome, moveSelectionLanes, newSet, nudgeSelection, openExport, openSet, refreshSets, runExport, saveBeforeClose, selectAll, splitAtPlayhead, toggleClipsFlag, watchCues, zoomAround, zoomToFit } from "./planner/actions";
+import { autoSave, copySelection, deleteSelection, groupSelection, pasteText, duplicateSelection, exportClips, flagTargets, importPaths, importViaDialog, flushAutoSave, goHome, jumpBars, moveSelectionLanes, newSet, nudgeSelection, openExport, openSet, refreshSets, runExport, saveBeforeClose, selectAll, splitAtPlayhead, toggleClipsFlag, watchCues, zoomAround, zoomToFit } from "./planner/actions";
 import { stopEditPreview, toggleEditPreview } from "./planner/editPlayer";
 import { engine } from "./planner/engine";
 import { initMedia, reconcileMedia, tempoProgress } from "./planner/media";
@@ -180,8 +180,8 @@ function shortcut(e: KeyboardEvent): string | null {
 	if (k === "backspace" || k === "delete") return "delete";
 	if (k === "c") return "cue";
 	if (k === "home") return "home";
-	if (k === "arrowleft") return "nudge-left";
-	if (k === "arrowright") return "nudge-right";
+	if (k === "arrowleft") return e.shiftKey ? "nudge-left" : "jump-back";
+	if (k === "arrowright") return e.shiftKey ? "nudge-right" : "jump-forward";
 	if (k === "escape") return "escape";
 	return null;
 }
@@ -246,19 +246,19 @@ function onKey(e: KeyboardEvent): void {
 	}
 	if (store.get().screen !== "editor" && action !== "new") return;
 	e.preventDefault();
-	if (e.repeat && action !== "undo" && action !== "redo" && action !== "zoom-in" && action !== "zoom-out" && action !== "nudge-left" && action !== "nudge-right" && action !== "lane-up" && action !== "lane-down" && action !== "slide-left" && action !== "slide-right") return;
+	if (e.repeat && action !== "undo" && action !== "redo" && action !== "zoom-in" && action !== "zoom-out" && action !== "nudge-left" && action !== "nudge-right" && action !== "jump-back" && action !== "jump-forward" && action !== "lane-up" && action !== "lane-down" && action !== "slide-left" && action !== "slide-right") return;
 	// ⌥← ⌥→ move the editor's selected sections in time; the timeline has no use for them.
 	if (action === "slide-left" || action === "slide-right") {
 		if (inEditor) editNudge(action === "slide-left" ? -1 : 1);
 		return;
 	}
-	if (inEditor && (action === "toggle" || action === "cue" || action === "nudge-left" || action === "nudge-right" || action === "home" || action === "escape")) {
+	if (inEditor && (action === "toggle" || action === "cue" || action === "nudge-left" || action === "nudge-right" || action === "jump-back" || action === "jump-forward" || action === "home" || action === "escape")) {
 		if (action === "toggle") toggleEditPreview();
 		else if (action === "cue") {
 			stopEditPreview();
 			toggleEditPreview();
-		} else if (action === "nudge-left") editStepCursor(-1);
-		else if (action === "nudge-right") editStepCursor(1);
+		} else if (action === "nudge-left" || action === "jump-back") editStepCursor(-1);
+		else if (action === "nudge-right" || action === "jump-forward") editStepCursor(1);
 		else if (action === "home") editSetCursor(0);
 		else if (store.get().menu) store.set({ menu: null });
 		else editSelect([]);
@@ -269,6 +269,8 @@ function onKey(e: KeyboardEvent): void {
 	else if (action === "cue") engine.cue();
 	else if (action === "nudge-left") nudgeSelection(-1);
 	else if (action === "nudge-right") nudgeSelection(1);
+	else if (action === "jump-back") jumpBars(-1);
+	else if (action === "jump-forward") jumpBars(1);
 	else if (action === "home") {
 		engine.seek(0);
 		store.set({ scrollX: 0 });

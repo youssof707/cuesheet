@@ -248,8 +248,8 @@ export function quickEditSelectedClips(): boolean {
 		const cues = editCuesOf(tracks, sections);
 		const job = window.api.exportEdit({ ...exportRequest(tracks, sections), outPath: file }).then(async () => {
 			await window.api.editCues(file, cues).catch((err) => toast(`The cues could not be kept: ${errorText(err)}`));
-			// placed before its file was there, so it goes into Rekordbox now, cues and all
-			if (store.get().doc.tracks.some((t) => t.sourcePath === file)) addToRekordbox(file);
+			// every edit goes into Rekordbox, cues and grid with it (one undone by now is gone, and skipped)
+			addToRekordbox(file);
 			refreshCues(true);
 		});
 		exportingTo(file, job);
@@ -650,13 +650,14 @@ export async function exportTrackEdit(): Promise<string | null> {
 		store.set({ lastEdit: r.path });
 		// the tracks' cues go onto the new file once Rekordbox has it
 		await window.api.editCues(r.path, editCuesOf(e.tracks, e.sections)).catch((err) => toast(`The cues could not be kept: ${errorText(err)}`));
+		// every edit goes into Rekordbox, cues and grid with it
+		addToRekordbox(r.path);
 		if (e.auto && same()) {
 			try {
 				await swapAutoEdit(e, r.path);
 			} catch (err) {
 				toast(`The edit was exported but not swapped in: ${errorText(err)}`);
 			}
-			if (store.get().doc.tracks.some((t) => t.sourcePath === r.path)) addToRekordbox(r.path);
 			if (!ed()) return r.path;
 		}
 		// Only the edit as it was exported counts as exported.

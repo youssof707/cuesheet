@@ -270,7 +270,7 @@ export function gridStepBeats(): number {
 	return store.get().pxPerBeat < BEAT_GRID_MIN_PX ? 4 : 1;
 }
 
-// Arrow keys: moves the selected clips and tempo changes one step left or right. A move that
+// ⇧← ⇧→: moves the selected clips and tempo changes one step left or right. A move that
 // would push anything before the start of the set does nothing.
 export function nudgeSelection(dir: -1 | 1): void {
 	const s = store.get();
@@ -286,6 +286,13 @@ export function nudgeSelection(dir: -1 | 1): void {
 		clips: s.doc.clips.map((c) => (sel.has(c.id) ? { ...c, startBeat: c.startBeat + d } : c)),
 		tempos: s.doc.tempos.map((t) => (sel.has(t.id) ? { ...t, startBeat: t.startBeat + d } : t)),
 	});
+}
+
+// ← →: moves the playhead 4 bars back or forward (never before the start).
+export function jumpBars(dir: -1 | 1): void {
+	const s = store.get();
+	const from = s.playing ? engine.positionBeat() : s.playheadBeat;
+	engine.seek(from + dir * 16);
 }
 
 // ⌘↑ ⌘↓ (or ⇧↑ ⇧↓): moves the selected clips one lane up or down (overlap is fine). If any selected clip

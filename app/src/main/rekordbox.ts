@@ -389,8 +389,8 @@ export function matchTrack(decodedPath: string, candidates: LibraryEntry[]): Rek
 export type LibraryCue = { id: string; ms: number; kind: number; loop: boolean };
 // Every track's cues, and the track's own row, by analysis file (see `datKey`).
 // `cues` and `contents` by analysis; `unanalysed` the cues of tracks Rekordbox has not
-// analysed yet (edits added from here), by where the file is.
-export type CueLibrary = { cues: Record<string, LibraryCue[]>; contents: Record<string, { id: string; uuid: string }>; unanalysed: Record<string, LibraryCue[]> };
+// analysed yet (edits added from here), and `unanalysedContents` their rows, by where the file is.
+export type CueLibrary = { cues: Record<string, LibraryCue[]>; contents: Record<string, { id: string; uuid: string }>; unanalysed: Record<string, LibraryCue[]>; unanalysedContents: Record<string, { id: string; uuid: string }> };
 
 // Rekordbox's database is SQLite encrypted with SQLCipher 4, with the same key on every
 // installation.
@@ -558,7 +558,7 @@ export function cuesAfter(cues: LibraryCue[], removed: CueRow[], added: CueRow[]
 // Every track's cue points in time order, and which row each analysed track is.
 export function readCues(dbPath: string): CueLibrary {
 	const analysed = "coalesce(c.AnalysisDataPath, '') <> ''";
-	const [cueRows, contentRows, newRows] = queryDatabase(dbPath, [
+	const [cueRows, contentRows, newRows, newContentRows] = queryDatabase(dbPath, [
 		'select c.AnalysisDataPath as dat, q.ID as "ID", q.InMsec as "InMsec", q.OutMsec as "OutMsec", q.Kind as "Kind" from djmdCue q join djmdContent c on c.ID = q.ContentID ' +
 			`where coalesce(q.rb_local_deleted, 0) = 0 and coalesce(c.rb_local_deleted, 0) = 0 and q.InMsec >= 0 and q.Kind >= 0 and ${analysed} order by q.InMsec, q.Kind`,
 		`select c.AnalysisDataPath as dat, c.ID as id, c.UUID as uuid from djmdContent c where coalesce(c.rb_local_deleted, 0) = 0 and ${analysed}`,
@@ -567,8 +567,9 @@ export function readCues(dbPath: string): CueLibrary {
 				'select c.FolderPath as path, q.ID as "ID", q.InMsec as "InMsec", q.OutMsec as "OutMsec", q.Kind as "Kind" from djmdCue q join djmdContent c on c.ID = q.ContentID ' +
 				`where coalesce(q.rb_local_deleted, 0) = 0 and coalesce(c.rb_local_deleted, 0) = 0 and q.InMsec >= 0 and q.Kind >= 0 and not ${analysed} and c.FolderPath is not null order by q.InMsec, q.Kind`,
 		},
+		{ optional: `select c.FolderPath as path, c.ID as id, c.UUID as uuid from djmdContent c where coalesce(c.rb_local_deleted, 0) = 0 and not ${analysed} and c.FolderPath is not null` },
 	]);
-	const out: CueLibrary = { cues: {}, contents: {}, unanalysed: {} };
+	const out: CueLibrary = { cues: {}, contents: {}, unanalysed: {}, unanalysedContents: {} };
 	for (const row of cueRows) {
 		const cue = cueOfRow(row);
 		if (typeof row["dat"] === "string" && cue) (out.cues[datKey(row["dat"])] ??= []).push(cue);
@@ -580,6 +581,10 @@ export function readCues(dbPath: string): CueLibrary {
 	for (const row of newRows) {
 		const cue = cueOfRow(row);
 		if (typeof row["path"] === "string" && cue) (out.unanalysed[path.resolve(row["path"]).normalize("NFC")] ??= []).push(cue);
+	}
+	for (const row of newContentRows ?? []) {
+		const id = text(row["id"]);
+		if (typeof row["path"] === "string" && path.isAbsolute(row["path"]) && id) out.unanalysedContents[path.resolve(row["path"]).normalize("NFC")] = { id, uuid: text(row["uuid"]) };
 	}
 	return out;
 }
