@@ -81,13 +81,15 @@ export function autoEditName(tracks: PlannerTrack[]): string {
 // where it plays relative to the others. `tracks[src(c)]` is the track a clip is of. Clips' ends
 // are moved to their track's beat lines (a clip that starts in a track's lead-in keeps it), and
 // the first one, reaching back to the start of its track, goes as early on the lane as keeps
-// its bar lines on the result's. A clip with
+// its bar lines on the result's; the last one runs on to the end of its track. A clip with
 // its bass muted makes a section without its bass.
 export function clipSections<C extends { startBeat: number; offsetBeat: number; lengthBeat: number; lowCut?: boolean }>(t: PlannerTrack | PlannerTrack[], clips: C[], newId: () => string, src: (c: C) => number = () => 0): { sections: EditSection[]; links: { clip: C; sectionId: string }[] } {
 	const tracks = Array.isArray(t) ? t : [t];
 	const links: { clip: C; sectionId: string }[] = [];
 	const out: EditSection[] = [];
 	let anchor: { at: number; time: number } | null = null; // where the first section's beat line went, and where it plays on the timeline
+	const known = clips.filter((c) => tracks[src(c)]);
+	const final = known.length ? known.reduce((l, c) => (c.startBeat + c.lengthBeat > l.startBeat + l.lengthBeat ? c : l)) : null; // the clip that ends last on the timeline
 	for (const c of [...clips].sort((a, b) => a.startBeat - b.startBeat)) {
 		const i = src(c);
 		const track = tracks[i];
@@ -96,10 +98,11 @@ export function clipSections<C extends { startBeat: number; offsetBeat: number; 
 		const total = trackBeats(track);
 		const grid = (beat: number): number => lead + Math.round(beat - lead);
 		const stop = c.offsetBeat + c.lengthBeat;
-		// The first clip's section reaches back to the start of its track, so the file always has
-		// the song's beginning; the clip put back in the set still starts where it did (swapInEdit).
+		// The first clip's section reaches back to the start of its track and the last one's runs on
+		// to its end, so the file always has the song's beginning and ending; the clips put back in
+		// the set still start and end where they did (swapInEdit).
 		const from = !anchor || c.offsetBeat <= lead + EPS ? 0 : grid(c.offsetBeat);
-		const to = stop >= total - EPS ? total : Math.min(total, grid(stop));
+		const to = c === final || stop >= total - EPS ? total : Math.min(total, grid(stop));
 		if (to - from <= EPS) continue;
 		// Places are worked out from a beat line of the track: the section's start, or its first
 		// beat line when the section starts with the lead-in.

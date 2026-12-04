@@ -67,21 +67,21 @@ export function swapInEdit(doc: PlannerDoc, edit: PlannerTrack, links: AutoLink[
 	if (moved.length === 0) return { doc, moved };
 	const from = new Set(moved.map((m) => m.from.trackId));
 	const tracks = [...doc.tracks.filter((t) => !from.has(t.id) || clips.some((c) => c.trackId === t.id)), edit];
-	return { doc: { ...doc, tracks, clips: joinSwapped(clips, moved.map((m) => m.to), Math.max(...placed.map((p) => p.outBeat + p.lengthBeat)), from.size > 1) }, moved };
+	return { doc: { ...doc, tracks, clips: joinSwapped(clips, moved.map((m) => m.to), from.size > 1) }, moved };
 }
 
 // The swapped-in clips become one clip that plays the edit straight through, uncut: it sits
-// where the clip heard first in the edit sits, on its lane, and runs to the edit's end (`end`,
-// in the edit's beats). It keeps that clip's fade in and the last one's fade out on the
-// timeline (the file has neither); the bass cuts are in the file, so it has none. It is muted
-// only if every clip was and they came from more than one file (`mixed`); clips of one file
-// are never muted.
-function joinSwapped(clips: Clip[], swapped: Clip[], end: number, mixed: boolean): Clip[] {
+// where the clip heard first in the edit sits, on its lane, and runs to where the last one
+// ended (the rest of the song is in the file but not played). It keeps that clip's fade in
+// and the last one's fade out on the timeline (the file has neither); the bass cuts are in the
+// file, so it has none. It is muted only if every clip was and they came from more than one
+// file (`mixed`); clips of one file are never muted.
+function joinSwapped(clips: Clip[], swapped: Clip[], mixed: boolean): Clip[] {
 	const ids = new Set(swapped.map((c) => c.id));
 	const byEdit = [...swapped].sort((a, b) => a.offsetBeat - b.offsetBeat || a.startBeat - b.startBeat);
 	const first = byEdit[0];
 	const last = byEdit.reduce((l, c) => (c.offsetBeat + c.lengthBeat > l.offsetBeat + l.lengthBeat ? c : l));
-	const one: Clip = { ...first, lengthBeat: Math.max(first.lengthBeat, end - first.offsetBeat) };
+	const one: Clip = { ...first, lengthBeat: Math.max(first.lengthBeat, last.offsetBeat + last.lengthBeat - first.offsetBeat) };
 	delete one.lowCut;
 	delete one.fadeOutBeat;
 	if (last.fadeOutBeat) one.fadeOutBeat = last.fadeOutBeat;
