@@ -661,7 +661,7 @@ export function ClipMenu() {
 		const targets = flagTargets(clip.id);
 		return (
 			<>
-				{item("Split at playhead", () => splitAt(beat, [clip.id]), { disabled: !canSplit, hint: "⌘S", testId: "menu-split" })}
+				{item("Split at playhead", () => splitAt(beat, [clip.id]), { disabled: !canSplit, testId: "menu-split" })}
 				{item(flagAllOn(targets, "muted") ? "Unmute clip" : "Mute clip", () => toggleClipsFlag(targets, "muted"), { hint: "⌘M", testId: "menu-mute" })}
 				{item(flagAllOn(targets, "lowCut") ? "Unmute bass" : "Mute bass", () => toggleClipsFlag(targets, "lowCut"), { hint: "⌘B", testId: "menu-lowcut" })}
 				{item("Duplicate", duplicateSelection, { hint: "⌘D", testId: "menu-duplicate" })}

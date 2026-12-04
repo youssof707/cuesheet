@@ -159,7 +159,6 @@ function shortcut(e: KeyboardEvent): string | null {
 		if (k === "g" && !e.shiftKey) return "group";
 		if (k === "m" && !e.shiftKey) return "mute";
 		if (k === "b" && !e.shiftKey) return "bass";
-		if (k === "s" && !e.shiftKey) return "split";
 		if (k === "o") return "sets";
 		if (k === "n") return "new";
 		if (k === "i") return "import";

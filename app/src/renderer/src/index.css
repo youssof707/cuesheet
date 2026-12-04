@@ -1928,6 +1928,9 @@ button.library-ghost-tag:hover > .library-tag-x {
 .ruler canvas {
 	display: block;
 }
+.ruler.edit-ruler {
+	height: 14px;
+}
 .lane.tempo-lane {
 	height: 64px;
 	flex: none;

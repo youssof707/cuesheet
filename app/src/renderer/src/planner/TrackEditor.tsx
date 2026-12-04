@@ -12,7 +12,7 @@ import { useLibraryDrop } from "./libraryDrag";
 import { mediaFor } from "./media";
 import { fmtLength } from "./Panels";
 import { newId, store, useStore, type TrackEditUi } from "./store";
-import { hueVars, LaneGrid, NO_KEY, trackHue } from "./Timeline";
+import { gridStep, hueVars, LaneGrid, NO_KEY, trackHue } from "./Timeline";
 import { closeTrackEdit, editBassCut, editCanCut, editCopyMove, editCut, editCutAt, editDelete, editDuplicate, editFade, editName, editRename, editFaded, editFit, editMain, editMove, editPx, editRedo, editResize, editSetBpm, editScroll, editSelect, editSetCursor, editStep, editToggleBass, editTotal, editTrim, editTrimmed, editUndo, editZoom, exportTrackEdit } from "./trackEdit";
 import { drawBand, peakMax, sizeCanvas } from "./wave";
 
@@ -174,6 +174,64 @@ function EditPlayhead() {
 		return () => cancelAnimationFrame(raf);
 	}, []);
 	return <div className="edit-playhead" ref={ref} data-testid="edit-playhead" />;
+}
+
+// The strip above the lane: bar and beat ticks, no numbers. A press puts the cursor there and a
+// drag moves it along, as on the timeline's ruler; while the preview plays it jumps on let-go.
+const EDIT_RULER_H = 14;
+function EditRuler({ view, phase, beatAt }: { view: View; phase: number; beatAt: (clientX: number) => number }) {
+	const ref = useRef<HTMLCanvasElement>(null);
+	const { width, pxPerBeat, scrollX } = view;
+
+	useLayoutEffect(() => {
+		const cv = ref.current;
+		if (!cv) return;
+		const dpr = window.devicePixelRatio || 1;
+		const h = EDIT_RULER_H;
+		cv.width = Math.max(1, Math.round(width * dpr));
+		cv.height = h * dpr;
+		const g = cv.getContext("2d")!;
+		g.scale(dpr, dpr);
+		g.clearRect(0, 0, width, h);
+		const major = gridStep(pxPerBeat, 70);
+		const tick = gridStep(pxPerBeat, 9);
+		const offset = scrollX - phase * pxPerBeat; // bars line up with the lane's grid
+		const first = Math.floor(offset / pxPerBeat / tick) * tick;
+		for (let b = first; b * pxPerBeat - offset < width; b += tick) {
+			const x = Math.round(b * pxPerBeat - offset) + 0.5;
+			if (x < -1) continue;
+			const big = b % major === 0;
+			g.strokeStyle = big ? "#5a6072" : "#343846";
+			g.beginPath();
+			g.moveTo(x, big ? 0 : h - 5);
+			g.lineTo(x, h);
+			g.stroke();
+		}
+	}, [width, pxPerBeat, scrollX, phase]);
+
+	const onDown = (ev: ReactPointerEvent): void => {
+		if (ev.button !== 0) return;
+		const el = ev.currentTarget as HTMLElement;
+		const at = (clientX: number): number => Math.max(0, beatAt(clientX));
+		editSetCursor(at(ev.clientX));
+		el.setPointerCapture(ev.pointerId);
+		const move = (m: PointerEvent): void => {
+			if (!store.get().trackEdit?.playing) editSetCursor(at(m.clientX));
+		};
+		const up = (m: PointerEvent): void => {
+			el.removeEventListener("pointermove", move);
+			el.removeEventListener("pointerup", up);
+			if (store.get().trackEdit?.playing) editSetCursor(at(m.clientX));
+		};
+		el.addEventListener("pointermove", move);
+		el.addEventListener("pointerup", up);
+	};
+
+	return (
+		<div className="ruler edit-ruler" data-testid="edit-ruler" onPointerDown={onDown}>
+			<canvas ref={ref} style={{ width, height: EDIT_RULER_H }} />
+		</div>
+	);
 }
 
 // The colours of the editor's tracks: each track's own (from its key), unless it is the same as
@@ -592,6 +650,7 @@ function Editor({ e }: { e: TrackEditUi }) {
 			</div>
 			<div className="edit-body">
 				<div className="edit-lanes" ref={lanesRef}>
+					<EditRuler view={view} phase={phase} beatAt={beatAt} />
 					<div className="edit-row out active" data-testid="edit-row" onPointerDown={onDown} onContextMenu={onMenu}>
 						<LaneGrid width={view.width} pxPerBeat={view.pxPerBeat} scrollX={view.scrollX - phase * view.pxPerBeat} />
 						{shown.map((p, i) => {
